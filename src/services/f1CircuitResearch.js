@@ -4,20 +4,53 @@ import { query } from '../database/database.js';
 const OPENF1_API = 'https://api.openf1.org/v1';
 const USER_AGENT = 'PITLANE-F1/1.0';
 
-async function fetchJson(url) {
-    const response = await fetch(url, {
-        headers: {
-            Accept: 'application/json',
-            'User-Agent': USER_AGENT,
-        },
-        signal: AbortSignal.timeout(25000),
-    });
+const MAX_ATTEMPTS = 4;
 
-    if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+const sleep = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchJson(url) {
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        const response = await fetch(url, {
+            headers: {
+                Accept: 'application/json',
+                'User-Agent': USER_AGENT,
+            },
+            signal: AbortSignal.timeout(25000),
+        });
+
+        if (response.status === 429) {
+            const retryAfter = Number(
+                response.headers.get('retry-after'),
+            );
+
+            const delay = Number.isFinite(retryAfter)
+                && retryAfter > 0
+                ? retryAfter * 1000
+                : attempt * 15000;
+
+            if (attempt === MAX_ATTEMPTS) {
+                throw new Error(
+                    'HTTP 429: limite de requisições atingido após as tentativas.',
+                );
+            }
+
+            console.log(
+                `[PITLANE F1] Limite de requisições. Nova tentativa em ${Math.ceil(delay / 1000)} segundos.`,
+            );
+
+            await sleep(delay);
+            continue;
+        }
+
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        return response.json();
     }
 
-    return response.json();
+    throw new Error('Não foi possível consultar a fonte.');
 }
 
 async function fetchCircuitGeometry(circuit) {
@@ -131,6 +164,10 @@ export async function updateCircuitResearch(circuits, season) {
 
     for (const circuit of circuits) {
         try {
+            console.log(
+                `[PITLANE F1] Consultando: ${circuit.name}`,
+            );
+
             const geometry = await fetchCircuitGeometry(circuit);
 
             const raceData = await fetchRaceStatistics(
@@ -203,9 +240,7 @@ export async function updateCircuitResearch(circuits, season) {
             );
         }
 
-        await new Promise((resolve) =>
-            setTimeout(resolve, 1200),
-        );
+        await sleep(5000);
     }
 
     console.log(
