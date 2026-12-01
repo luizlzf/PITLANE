@@ -6,8 +6,45 @@ const OPENF1_API = 'https://api.openf1.org/v1';
 const USER_AGENT =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36';
 
+// Páginas oficiais da F1 para os circuitos que estão incompletos.
+const OFFICIAL_RACE_PAGES = {
+    monaco: 'monaco',
+    barcelona: 'barcelona',
+    spain: 'spain',
+    bahrain: 'bahrain',
+    mexico: 'mexico',
+    'las vegas': 'las-vegas',
+    'abu dhabi': 'united-arab-emirates',
+};
+
 const sleep = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms));
+
+function normalize(value) {
+    return String(value || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/grand prix|grand prix|circuit|gp/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+}
+
+function getOfficialSlug(circuit) {
+    const name = normalize(circuit.name);
+    const grandPrix = normalize(circuit.grandPrix);
+
+    for (const [key, slug] of Object.entries(OFFICIAL_RACE_PAGES)) {
+        if (
+            name.includes(key)
+            || grandPrix.includes(key)
+        ) {
+            return slug;
+        }
+    }
+
+    return null;
+}
 
 async function fetchUrl(url, accept = '*/*') {
     for (let attempt = 1; attempt <= 4; attempt++) {
@@ -48,12 +85,20 @@ async function fetchUrl(url, accept = '*/*') {
 }
 
 async function fetchText(url) {
-    const response = await fetchUrl(url, 'text/html,application/xml');
+    const response = await fetchUrl(
+        url,
+        'text/html,application/xml',
+    );
+
     return response.text();
 }
 
 async function fetchJson(url) {
-    const response = await fetchUrl(url, 'application/json');
+    const response = await fetchUrl(
+        url,
+        'application/json',
+    );
+
     return response.json();
 }
 
@@ -210,7 +255,12 @@ function extractNumber(text, patterns) {
 function extractRecord(text) {
     const patterns = [
         /Lap record\s*:?\s*(\d+m\s*\d{1,2}\.\d{3}s?)\s*[–—-]\s*([A-Za-zÀ-ÿ .'-]+?)\s*\((\d{4})\)/i,
-        /Lap record\s*:?\s*(\d+:\d{2}\.\d{3})\s*[–—-]\s*([A-Za-zÀ-ÿ .'-]+?)\s*\((\d{4})\)/i,
+
+        /Lap record\s*:?\s*(\d+:\d{2}\.\d{3}s?)\s*[–—-]\s*([A-Za-zÀ-ÿ .'-]+?)\s*\((\d{4})\)/i,
+
+        /Fastest lap time\s*:?\s*(\d+:\d{2}\.\d{3}s?)\s+([A-Za-zÀ-ÿ .'-]+?)\s*\((\d{4})\)/i,
+
+        /Fastest lap time\s*:?\s*(\d+m\s*\d{1,2}\.\d{3}s?)\s*[–—-]\s*([A-Za-zÀ-ÿ .'-]+?)\s*\((\d{4})\)/i,
     ];
 
     for (const pattern of patterns) {
@@ -218,7 +268,9 @@ function extractRecord(text) {
 
         if (match) {
             return {
-                time: match[1].replace(/\s+/g, ''),
+                time: match[1]
+                    .replace(/\s+/g, '')
+                    .replace(/s$/i, ''),
                 driver: match[2].trim(),
                 year: Number(match[3]),
             };
@@ -233,6 +285,7 @@ function extractOfficialStatistics(html) {
 
     const length = extractNumber(text, [
         /Circuit length\s*:?\s*([\d.,]+)\s*km/i,
+        /Track length\s*:?\s*([\d.,]+)\s*km/i,
     ]);
 
     const corners = extractNumber(text, [
@@ -256,7 +309,24 @@ function extractOfficialStatistics(html) {
     };
 }
 
-async function fetchOfficialStatistics(circuit) {
+async function fetchOfficialRaceStatistics(circuit, season) {
+    const slug = getOfficialSlug(circuit);
+
+    if (!slug) return null;
+
+    const url =
+        `https://www.formula1.com/en/racing/${season}/${slug}`;
+
+    const html = await fetchText(url);
+    const statistics = extractOfficialStatistics(html);
+
+    return {
+        ...statistics,
+        sourceUrl: url,
+    };
+}
+
+async function fetchOfficialGuideStatistics(circuit) {
     const guideUrl = await findOfficialGuide(circuit);
     const html = await fetchText(guideUrl);
 
@@ -332,6 +402,22 @@ async function fetchRaceLaps(circuit, season) {
     return null;
 }
 
+function mergeStatistics(primary, secondary) {
+    return {
+        length: primary?.length || secondary?.length || null,
+        corners: primary?.corners || secondary?.corners || null,
+        laps: primary?.laps || secondary?.laps || null,
+        recordTime:
+            primary?.recordTime || secondary?.recordTime || null,
+        recordDriver:
+            primary?.recordDriver || secondary?.recordDriver || null,
+        recordYear:
+            primary?.recordYear || secondary?.recordYear || null,
+        sourceUrl:
+            primary?.sourceUrl || secondary?.sourceUrl || null,
+    };
+}
+
 export async function updateCircuitResearch(circuits, season) {
     let updated = 0;
     let partial = 0;
@@ -343,7 +429,44 @@ export async function updateCircuitResearch(circuits, season) {
                 `[PITLANE F1] Pesquisando: ${circuit.name}`,
             );
 
-            let official = {
+            let official = null;
+
+            // Primeira tentativa: página oficial da corrida.
+            try {
+                official = await fetchOfficialRaceStatistics(
+                    circuit,
+                    season,
+                );
+            } catch (error) {
+                console.log(
+                    `[PITLANE F1] Página oficial da corrida indisponível em ${circuit.name}: ${error.message}`,
+                );
+            }
+
+            // Segunda tentativa: guia técnico oficial.
+            if (
+                !official
+                || !official.length
+                || !official.corners
+                || !official.laps
+                || !official.recordTime
+            ) {
+                try {
+                    const guide =
+                        await fetchOfficialGuideStatistics(circuit);
+
+                    official = mergeStatistics(
+                        official,
+                        guide,
+                    );
+                } catch (error) {
+                    console.log(
+                        `[PITLANE F1] Guia técnico indisponível em ${circuit.name}: ${error.message}`,
+                    );
+                }
+            }
+
+            official = official || {
                 length: null,
                 corners: null,
                 laps: null,
@@ -353,19 +476,13 @@ export async function updateCircuitResearch(circuits, season) {
                 sourceUrl: null,
             };
 
-            try {
-                official = await fetchOfficialStatistics(circuit);
-            } catch (error) {
-                console.log(
-                    `[PITLANE F1] Fonte oficial indisponível em ${circuit.name}: ${error.message}`,
-                );
-            }
-
             const corners =
-                official.corners || await fetchCorners(circuit);
+                official.corners
+                || await fetchCorners(circuit);
 
             const laps =
-                official.laps || await fetchRaceLaps(circuit, season);
+                official.laps
+                || await fetchRaceLaps(circuit, season);
 
             const complete = Boolean(
                 official.length
@@ -450,7 +567,7 @@ export async function updateCircuitResearch(circuits, season) {
                 partial++;
 
                 console.log(
-                    `[PITLANE F1] Dados parciais: ${circuit.name} | Extensão: ${official.length ?? '—'} | Curvas: ${corners ?? '—'} | Voltas: ${laps ?? '—'} | Recorde: ${official.recordTime ?? '—'}`,
+                    `[PITLANE F1] Dados parciais: ${circuit.name} | Extensão: ${official.length ?? '—'} | Curvas: ${corners ?? '—'} | Voltas: ${laps ?? '—'} | Recorde: ${official.recordTime ?? '—'} | Piloto: ${official.recordDriver ?? '—'} | Ano: ${official.recordYear ?? '—'}`,
                 );
             }
         } catch (error) {
