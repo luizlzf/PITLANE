@@ -4,56 +4,111 @@ import { query } from '../database/database.js';
 import { getCircuitDetails } from './f1Circuits.js';
 import { CIRCUIT_DATA } from '../data/circuitData.js';
 
-const CIRCUIT_ALIASES = {
+const ALIASES = {
     'Albert Park': 'Albert Park Grand Prix Circuit',
+    'Australian Grand Prix': 'Albert Park Grand Prix Circuit',
     'Shanghai': 'Shanghai International Circuit',
+    'Chinese Grand Prix': 'Shanghai International Circuit',
     'Suzuka': 'Suzuka Circuit',
+    'Japanese Grand Prix': 'Suzuka Circuit',
     'Miami': 'Miami International Autodrome',
+    'Miami Grand Prix': 'Miami International Autodrome',
     'Gilles-Villeneuve': 'Circuit Gilles Villeneuve',
+    'Canadian Grand Prix': 'Circuit Gilles Villeneuve',
     'Monaco': 'Circuit de Monaco',
+    'Monaco Grand Prix': 'Circuit de Monaco',
     'Barcelona': 'Circuit de Barcelona-Catalunya',
+    'Spanish Grand Prix': 'Circuit de Barcelona-Catalunya',
     'Spielberg': 'Red Bull Ring',
+    'Austrian Grand Prix': 'Red Bull Ring',
     'Silverstone': 'Silverstone Circuit',
+    'British Grand Prix': 'Silverstone Circuit',
     'Spa-Francorchamps': 'Circuit de Spa-Francorchamps',
-    'Hungaroring': 'Hungaroring',
+    'Belgian Grand Prix': 'Circuit de Spa-Francorchamps',
+    'Hungarian Grand Prix': 'Hungaroring',
     'Zandvoort': 'Circuit Park Zandvoort',
+    'Dutch Grand Prix': 'Circuit Park Zandvoort',
     'Monza': 'Autodromo Nazionale di Monza',
+    'Italian Grand Prix': 'Autodromo Nazionale di Monza',
     'Madring': 'Madring',
+    'Madrid Grand Prix': 'Madring',
     'Baku': 'Baku City Circuit',
+    'Azerbaijan Grand Prix': 'Baku City Circuit',
     'Sepang': 'Sepang International Circuit',
+    'Bahrain Grand Prix': 'Sepang International Circuit',
     'Marina Bay': 'Marina Bay Street Circuit',
+    'Singapore Grand Prix': 'Marina Bay Street Circuit',
     'Austin': 'Circuit of the Americas',
+    'United States Grand Prix': 'Circuit of the Americas',
     'Mexico City': 'Autódromo Hermanos Rodríguez',
+    'Mexico City Grand Prix': 'Autódromo Hermanos Rodríguez',
     'Interlagos': 'Autódromo José Carlos Pace',
+    'Brazilian Grand Prix': 'Autódromo José Carlos Pace',
     'Las Vegas': 'Las Vegas Strip Street Circuit',
+    'Las Vegas Grand Prix': 'Las Vegas Strip Street Circuit',
     'Lusail': 'Lusail International Circuit',
+    'Qatar Grand Prix': 'Lusail International Circuit',
     'Yas Marina': 'Yas Marina Circuit',
+    'Abu Dhabi Grand Prix': 'Yas Marina Circuit',
 };
 
+function normalize(value) {
+    return String(value || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+}
+
+function findCircuitData(circuit) {
+    const names = [
+        circuit.name,
+        circuit.grandPrix,
+    ];
+
+    for (const name of names) {
+        if (CIRCUIT_DATA[ALIASES[name] || name]) {
+            return CIRCUIT_DATA[ALIASES[name] || name];
+        }
+    }
+
+    const normalizedData = Object.entries(CIRCUIT_DATA);
+
+    for (const name of names) {
+        const target = normalize(name);
+
+        const match = normalizedData.find(([key]) => {
+            const normalizedKey = normalize(key);
+            return target === normalizedKey
+                || target.includes(normalizedKey)
+                || normalizedKey.includes(target);
+        });
+
+        if (match) return match[1];
+    }
+
+    return null;
+}
+
 function formatCircuitInfo(circuit) {
-    const key = CIRCUIT_ALIASES[circuit.name] || circuit.name;
-    const data = CIRCUIT_DATA[key];
+    const data = findCircuitData(circuit);
 
     if (!data) {
         return [
-            '📏 Extensão: A confirmar',
-            '↪️ Curvas: A confirmar',
-            '🔄 Voltas: A confirmar',
-            '⏱️ Recorde: A confirmar',
+            '📏 **Extensão:** A confirmar',
+            '↪️ **Curvas:** A confirmar',
+            '🔄 **Voltas:** A confirmar',
+            '⏱️ **Recorde:** A confirmar',
         ].join('\n');
     }
 
     const record = data.lapRecord;
 
-    const recordText = record?.time
-        ? `${record.time} — ${record.driver} (${record.year})`
-        : 'A confirmar';
-
     return [
         `📏 **Extensão:** ${data.length ? `${data.length.toFixed(3).replace('.', ',')} km` : 'A confirmar'}`,
         `↪️ **Curvas:** ${data.corners ?? 'A confirmar'}`,
         `🔄 **Voltas:** ${data.laps ?? 'A confirmar'}`,
-        `⏱️ **Recorde:** ${recordText}`,
+        `⏱️ **Recorde:** ${record?.time ? `${record.time} — ${record.driver} (${record.year})` : 'A confirmar'}`,
     ].join('\n');
 }
 
@@ -65,8 +120,7 @@ export async function publishSeasonCircuits(
     const config = await query(
         `SELECT circuits_channel_id
          FROM formula1_guild_config
-         WHERE guild_id = $1
-           AND enabled = TRUE`,
+         WHERE guild_id = $1 AND enabled = TRUE`,
         [guildId],
     );
 
