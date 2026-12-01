@@ -38,6 +38,7 @@ try {
     client.once('clientReady', () => {
         startSessionAlerts(client);
         startNewsScheduler(client);
+        startCircuitDataScheduler();
     });
 
     await client.login(TOKEN);
