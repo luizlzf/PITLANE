@@ -1,7 +1,7 @@
 
 import 'dotenv/config';
 import { Client, GatewayIntentBits } from 'discord.js';
-
+import { startCircuitDataScheduler } from './services/circuitDataScheduler.js';
 import { loadEvents } from './handlers/eventLoader.js';
 import { loadCommands } from './handlers/commandLoader.js';
 import { registerCommands } from './handlers/commandRegister.js';
