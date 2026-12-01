@@ -3,7 +3,6 @@ import { query } from '../database/database.js';
 
 const OPENF1_API = 'https://api.openf1.org/v1';
 const USER_AGENT = 'PITLANE-F1/1.0';
-
 const MAX_ATTEMPTS = 4;
 
 const sleep = (ms) =>
@@ -24,23 +23,26 @@ async function fetchJson(url) {
                 response.headers.get('retry-after'),
             );
 
-            const delay = Number.isFinite(retryAfter)
-                && retryAfter > 0
+            const delay = Number.isFinite(retryAfter) && retryAfter > 0
                 ? retryAfter * 1000
                 : attempt * 15000;
 
             if (attempt === MAX_ATTEMPTS) {
-                throw new Error(
-                    'HTTP 429: limite de requisições atingido após as tentativas.',
-                );
+                throw new Error('HTTP 429: limite de requisições.');
             }
 
             console.log(
-                `[PITLANE F1] Limite de requisições. Nova tentativa em ${Math.ceil(delay / 1000)} segundos.`,
+                `[PITLANE F1] Limite atingido. Nova tentativa em ${Math.ceil(delay / 1000)} segundos.`,
             );
 
             await sleep(delay);
             continue;
+        }
+
+        if (response.status === 404) {
+            const error = new Error('HTTP 404: dados não encontrados.');
+            error.status = 404;
+            throw error;
         }
 
         if (!response.ok) {
@@ -55,25 +57,50 @@ async function fetchJson(url) {
 
 async function fetchCircuitGeometry(circuit) {
     if (!circuit.infoUrl) {
-        throw new Error('URL de dados do circuito não encontrada.');
+        return {
+            corners: null,
+            sourceUrl: null,
+            available: false,
+        };
     }
 
-    const data = await fetchJson(circuit.infoUrl);
+    try {
+        const data = await fetchJson(circuit.infoUrl);
 
-    if (!Array.isArray(data.corners)) {
-        throw new Error('Dados de curvas indisponíveis.');
+        if (!Array.isArray(data.corners)) {
+            return {
+                corners: null,
+                sourceUrl: circuit.infoUrl,
+                available: false,
+            };
+        }
+
+        const corners = data.corners.filter(
+            (corner) =>
+                Number.isFinite(Number(corner.number))
+                && Number(corner.number) > 0,
+        );
+
+        return {
+            corners: corners.length || null,
+            sourceUrl: circuit.infoUrl,
+            available: corners.length > 0,
+        };
+    } catch (error) {
+        if (error.status === 404) {
+            console.log(
+                `[PITLANE F1] Geometria indisponível para ${circuit.name}. Tentando obter os demais dados.`,
+            );
+
+            return {
+                corners: null,
+                sourceUrl: circuit.infoUrl,
+                available: false,
+            };
+        }
+
+        throw error;
     }
-
-    const corners = data.corners.filter(
-        (corner) =>
-            Number.isFinite(Number(corner.number))
-            && Number(corner.number) > 0,
-    );
-
-    return {
-        corners: corners.length || null,
-        sourceUrl: circuit.infoUrl,
-    };
 }
 
 async function fetchRaceSessions(circuit, season) {
@@ -124,9 +151,7 @@ async function fetchRaceStatistics(circuit, season) {
 
         const fastestLap = validLaps.reduce(
             (best, lap) =>
-                lap.lap_duration < best.lap_duration
-                    ? lap
-                    : best,
+                lap.lap_duration < best.lap_duration ? lap : best,
         );
 
         const drivers = await fetchJson(
@@ -160,6 +185,7 @@ async function fetchRaceStatistics(circuit, season) {
 
 export async function updateCircuitResearch(circuits, season) {
     let updated = 0;
+    let partial = 0;
     let failed = 0;
 
     for (const circuit of circuits) {
@@ -175,6 +201,8 @@ export async function updateCircuitResearch(circuits, season) {
                 season,
             );
 
+            const complete = geometry.available;
+
             await query(
                 `INSERT INTO formula1_circuit_data (
                     circuit_key,
@@ -188,7 +216,11 @@ export async function updateCircuitResearch(circuits, season) {
                     source_url,
                     fetched_at
                 )
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+                VALUES (
+                    $1,$2,$3,$4,$5,$6,$7,$8,$9,
+                    CASE WHEN $10 THEN NOW()
+                    ELSE NOW() - INTERVAL '8 days' END
+                )
                 ON CONFLICT (circuit_key, season)
                 DO UPDATE SET
                     circuit_name = EXCLUDED.circuit_name,
@@ -212,8 +244,14 @@ export async function updateCircuitResearch(circuits, season) {
                         EXCLUDED.record_year,
                         formula1_circuit_data.record_year
                     ),
-                    source_url = EXCLUDED.source_url,
-                    fetched_at = NOW()`,
+                    source_url = COALESCE(
+                        EXCLUDED.source_url,
+                        formula1_circuit_data.source_url
+                    ),
+                    fetched_at = CASE
+                        WHEN $10 THEN NOW()
+                        ELSE formula1_circuit_data.fetched_at
+                    END`,
                 [
                     String(circuit.circuitKey),
                     season,
@@ -224,14 +262,23 @@ export async function updateCircuitResearch(circuits, season) {
                     raceData.recordDriver,
                     raceData.recordYear,
                     geometry.sourceUrl,
+                    complete,
                 ],
             );
 
-            updated++;
+            if (complete) {
+                updated++;
 
-            console.log(
-                `[PITLANE F1] Dados consultados: ${circuit.name}`,
-            );
+                console.log(
+                    `[PITLANE F1] Dados atualizados: ${circuit.name}`,
+                );
+            } else {
+                partial++;
+
+                console.log(
+                    `[PITLANE F1] Dados parciais salvos: ${circuit.name}. Geometria pendente.`,
+                );
+            }
         } catch (error) {
             failed++;
 
@@ -244,8 +291,8 @@ export async function updateCircuitResearch(circuits, season) {
     }
 
     console.log(
-        `[PITLANE F1] Pesquisa concluída: ${updated} atualizados; ${failed} falharam.`,
+        `[PITLANE F1] Pesquisa concluída: ${updated} completos; ${partial} parciais; ${failed} falharam.`,
     );
 
-    return { updated, failed };
+    return { updated, partial, failed };
 }
