@@ -2,6 +2,13 @@
 import { EmbedBuilder } from 'discord.js';
 import { query } from '../database/database.js';
 import { getSessionResults } from './f1Results.js';
+import { getPracticeResults } from './f1PracticeResults.js';
+
+const PRACTICE_TYPES = [
+    'practice1',
+    'practice2',
+    'practice3',
+];
 
 export async function publishSessionResults(
     client,
@@ -34,11 +41,9 @@ export async function publishSessionResults(
         throw new Error('Canal de resultados inválido.');
     }
 
-    const data = await getSessionResults(
-        season,
-        round,
-        session,
-    );
+    const data = PRACTICE_TYPES.includes(session)
+        ? await getPracticeResults(season, round, session)
+        : await getSessionResults(season, round, session);
 
     if (!data.available) {
         throw new Error(
@@ -46,12 +51,19 @@ export async function publishSessionResults(
         );
     }
 
+    if (!data.results?.length) {
+        throw new Error('Nenhum resultado foi encontrado.');
+    }
+
     const driverLines = data.results.map((driver) => {
+        const extraInfo = PRACTICE_TYPES.includes(session)
+            ? `📊 Diferença: ${driver.gap}\n🔄 Voltas: ${driver.laps}`
+            : `⏱️ ${driver.time}\n⭐ ${driver.points} pontos`;
+
         return [
             `**${driver.position}º — ${driver.driver}**`,
             `🏎️ ${driver.team}`,
-            `⏱️ ${driver.time}`,
-            `⭐ ${driver.points} pontos`,
+            extraInfo,
         ].join('\n');
     });
 
