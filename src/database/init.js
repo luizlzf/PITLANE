@@ -1,3 +1,4 @@
+
 import { query } from './database.js';
 
 export async function initDatabase() {
@@ -10,9 +11,15 @@ export async function initDatabase() {
             results_channel_id VARCHAR(20),
             broadcasts_channel_id VARCHAR(20),
             circuits_channel_id VARCHAR(20),
+            calendar_message_id VARCHAR(20),
             enabled BOOLEAN DEFAULT TRUE,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+    `);
+
+    await query(`
+        ALTER TABLE formula1_guild_config
+        ADD COLUMN IF NOT EXISTS calendar_message_id VARCHAR(20);
     `);
 
     console.log('[PITLANE F1] Banco de dados preparado.');
