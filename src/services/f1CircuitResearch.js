@@ -1,204 +1,133 @@
-
 import { query } from '../database/database.js';
 
-const DIRECT_GUIDES = {
-    'Monte Carlo':
-        'https://www.formula1.com/en/latest/article/circuit-guide-everything-you-need-to-know-about-the-circuit-de-monaco.vFsmfGHr6RWyLFtxi58wi',
+const OPENF1_API = 'https://api.openf1.org/v1';
 
-    'Kuala Lumpur':
-        'https://www.formula1.com/en/latest/article/circuit-guide-everything-you-need-to-know-about-the-sepang-international-circuit.2KTLvyxBXmwVftSJxmYeZ2',
+const USER_AGENT = 'PITLANE-F1/1.0';
 
-    'Mexico City':
-        'https://www.formula1.com/en/latest/article/circuit-guide-everything-you-need-to-know-about-the-autodromo-hermanos-rodriguez.4D4Jzu2UDBia3HHmFa50zv',
-
-    'Las Vegas':
-        'https://www.formula1.com/en/latest/article/circuit-guide-everything-you-need-to-know-about-the-las-vegas-strip-circuit.1W9ULMy0aEkvfsJ9tRzItg',
-};
-
-const USER_AGENT =
-    'Mozilla/5.0 (compatible; PITLANEF1/1.0)';
-
-function decodeHtml(value) {
-    return value
-        .replace(/&amp;/g, '&')
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&nbsp;/g, ' ');
-}
-
-function cleanText(value) {
-    return decodeHtml(value)
-        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-async function fetchPage(url) {
+async function fetchJson(url) {
     const response = await fetch(url, {
         headers: {
+            Accept: 'application/json',
             'User-Agent': USER_AGENT,
-            Accept: 'text/html',
         },
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(20000),
     });
 
     if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        throw new Error(`HTTP ${response.status}: ${url}`);
     }
 
-    return response.text();
+    return response.json();
 }
 
-function extractGuideUrl(html) {
-    const links = [
-        ...html.matchAll(
-            /class="result__a"[^>]*href="([^"]+)"/gi,
-        ),
-    ];
-
-    for (const match of links) {
-        let url = decodeHtml(match[1]);
-
-        try {
-            const parsed = new URL(
-                url,
-                'https://duckduckgo.com',
-            );
-
-            if (parsed.searchParams.has('uddg')) {
-                url = parsed.searchParams.get('uddg');
-            }
-        } catch {
-            continue;
-        }
-
-        if (
-            url.startsWith('https://www.formula1.com/')
-            && url.includes('circuit-guide')
-        ) {
-            return url;
-        }
-    }
-
-    return null;
+function getCircuitInfoUrl(circuit) {
+    return (
+        circuit.infoUrl
+        || `https://api.multiviewer.app/api/v1/circuits/${circuit.circuitKey}/${circuit.season}`
+    );
 }
 
-function extractNumber(text, patterns) {
-    for (const pattern of patterns) {
-        const match = text.match(pattern);
+async function fetchCircuitGeometry(circuit) {
+    const url = getCircuitInfoUrl(circuit);
+    const data = await fetchJson(url);
 
-        if (match) {
-            const value = match[1] || match[2];
-
-            if (value) {
-                return Number(value.replace(',', '.'));
-            }
-        }
+    if (!data || typeof data !== 'object') {
+        throw new Error('Resposta inválida da MultiViewer.');
     }
 
-    return null;
-}
-
-function extractRecord(text) {
-    const patterns = [
-        /Lap record\s*:?\s*([\d:m.]+s?)\s*[-–]\s*([A-Za-z][A-Za-z .'-]+?)\s*\((\d{4})\)/i,
-        /Race lap record\s*:?\s*([\d:m.]+s?)\s*[-–]\s*([A-Za-z][A-Za-z .'-]+?)\s*\((\d{4})\)/i,
-        /Lap record\s*:?\s*([\d:m.]+s?)\s*([A-Za-z][A-Za-z .'-]+?)\s*\((\d{4})\)/i,
-    ];
-
-    for (const pattern of patterns) {
-        const match = text.match(pattern);
-
-        if (match) {
-            return {
-                time: match[1].trim(),
-                driver: match[2].trim(),
-                year: Number(match[3]),
-            };
-        }
-    }
+    const corners = Array.isArray(data.corners)
+        ? data.corners.length
+        : null;
 
     return {
-        time: null,
-        driver: null,
-        year: null,
+        corners,
+        sourceUrl: url,
     };
 }
 
-function extractStatistics(html) {
-    const text = cleanText(html);
+async function fetchRaceSessions(circuit, season) {
+    const meetings = await fetchJson(
+        `${OPENF1_API}/meetings?year=${season}&circuit_key=${circuit.circuitKey}`,
+    );
 
-    const length = extractNumber(text, [
-        /Circuit length\s*:?\s*([\d.,]+)\s*km/i,
-        /Track length\s*:?\s*([\d.,]+)\s*km/i,
-        /([\d.,]+)\s*km\s*(?:circuit length|track length)/i,
-    ]);
+    if (!meetings.length) return [];
 
-    const corners = extractNumber(text, [
-        /Number of turns\s*:?\s*(\d+)/i,
-        /Number of corners\s*:?\s*(\d+)/i,
-        /(\d+)\s+turns/i,
-        /(\d+)\s+corners/i,
-    ]);
+    const meetingKeys = [
+        ...new Set(meetings.map((meeting) => meeting.meeting_key)),
+    ];
 
-    const laps = extractNumber(text, [
-        /Number of laps\s*:?\s*(\d+)/i,
-        /Race laps\s*:?\s*(\d+)/i,
-        /(\d+)\s+laps/i,
-    ]);
+    const sessions = [];
 
-    const record = extractRecord(text);
+    for (const meetingKey of meetingKeys) {
+        const meetingSessions = await fetchJson(
+            `${OPENF1_API}/sessions?meeting_key=${meetingKey}`,
+        );
 
-    if (
-        !Number.isFinite(length)
-        || !Number.isFinite(corners)
-        || !Number.isFinite(laps)
-    ) {
-        throw new Error(
-            'Estatísticas incompletas na página oficial.',
+        sessions.push(
+            ...meetingSessions.filter(
+                (session) => session.session_name === 'Race',
+            ),
         );
     }
 
+    return sessions;
+}
+
+async function fetchRaceStatistics(circuit, season) {
+    const sessions = await fetchRaceSessions(circuit, season);
+
+    for (const session of sessions.reverse()) {
+        const laps = await fetchJson(
+            `${OPENF1_API}/laps?session_key=${session.session_key}`,
+        );
+
+        const validLaps = laps.filter(
+            (lap) =>
+                Number.isFinite(lap.lap_duration)
+                && lap.lap_duration > 0
+                && !lap.is_pit_out_lap,
+        );
+
+        if (!validLaps.length) continue;
+
+        const fastestLap = validLaps.reduce(
+            (best, lap) =>
+                lap.lap_duration < best.lap_duration ? lap : best,
+        );
+
+        const drivers = await fetchJson(
+            `${OPENF1_API}/drivers?session_key=${session.session_key}`,
+        );
+
+        const driver = drivers.find(
+            (item) => item.driver_number === fastestLap.driver_number,
+        );
+
+        const raceLaps = Math.max(
+            ...laps.map((lap) => lap.lap_number || 0),
+        );
+
+        return {
+            raceLaps: raceLaps || null,
+            recordTime: formatLapTime(fastestLap.lap_duration),
+            recordDriver: driver?.full_name || null,
+            recordYear: season,
+        };
+    }
+
     return {
-        length,
-        corners,
-        laps,
-        recordTime: record.time,
-        recordDriver: record.driver,
-        recordYear: record.year,
+        raceLaps: null,
+        recordTime: null,
+        recordDriver: null,
+        recordYear: null,
     };
 }
 
-async function searchCircuitGuide(circuit) {
-    let guideUrl = DIRECT_GUIDES[circuit.name];
+function formatLapTime(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const remainder = (seconds - minutes * 60).toFixed(3);
 
-    if (!guideUrl) {
-        const searchTerm =
-            `${circuit.name} Formula 1 official circuit guide statistics`;
-
-        const searchUrl =
-            `https://html.duckduckgo.com/html/?q=${encodeURIComponent(searchTerm)}`;
-
-        const searchHtml = await fetchPage(searchUrl);
-
-        guideUrl = extractGuideUrl(searchHtml);
-    }
-
-    if (!guideUrl) {
-        throw new Error('Guia oficial não encontrado.');
-    }
-
-    const guideHtml = await fetchPage(guideUrl);
-    const statistics = extractStatistics(guideHtml);
-
-    return {
-        ...statistics,
-        sourceUrl: guideUrl,
-    };
+    return `${minutes}:${remainder.padStart(6, '0')}`;
 }
 
 export async function updateCircuitResearch(circuits, season) {
@@ -207,14 +136,18 @@ export async function updateCircuitResearch(circuits, season) {
 
     for (const circuit of circuits) {
         try {
-            const data = await searchCircuitGuide(circuit);
+            const geometry = await fetchCircuitGeometry(circuit);
+
+            const raceData = await fetchRaceStatistics(
+                circuit,
+                season,
+            );
 
             await query(
                 `INSERT INTO formula1_circuit_data (
                     circuit_key,
                     season,
                     circuit_name,
-                    length_km,
                     corners,
                     race_laps,
                     record_time,
@@ -223,36 +156,49 @@ export async function updateCircuitResearch(circuits, season) {
                     source_url,
                     fetched_at
                 )
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
                 ON CONFLICT (circuit_key, season)
                 DO UPDATE SET
                     circuit_name = EXCLUDED.circuit_name,
-                    length_km = EXCLUDED.length_km,
-                    corners = EXCLUDED.corners,
-                    race_laps = EXCLUDED.race_laps,
-                    record_time = EXCLUDED.record_time,
-                    record_driver = EXCLUDED.record_driver,
-                    record_year = EXCLUDED.record_year,
+                    corners = COALESCE(
+                        EXCLUDED.corners,
+                        formula1_circuit_data.corners
+                    ),
+                    race_laps = COALESCE(
+                        EXCLUDED.race_laps,
+                        formula1_circuit_data.race_laps
+                    ),
+                    record_time = COALESCE(
+                        EXCLUDED.record_time,
+                        formula1_circuit_data.record_time
+                    ),
+                    record_driver = COALESCE(
+                        EXCLUDED.record_driver,
+                        formula1_circuit_data.record_driver
+                    ),
+                    record_year = COALESCE(
+                        EXCLUDED.record_year,
+                        formula1_circuit_data.record_year
+                    ),
                     source_url = EXCLUDED.source_url,
                     fetched_at = NOW()`,
                 [
                     String(circuit.circuitKey),
                     season,
                     circuit.name,
-                    data.length,
-                    data.corners,
-                    data.laps,
-                    data.recordTime,
-                    data.recordDriver,
-                    data.recordYear,
-                    data.sourceUrl,
+                    geometry.corners,
+                    raceData.raceLaps,
+                    raceData.recordTime,
+                    raceData.recordDriver,
+                    raceData.recordYear,
+                    geometry.sourceUrl,
                 ],
             );
 
             updated++;
 
             console.log(
-                `[PITLANE F1] Dados atualizados: ${circuit.name}`,
+                `[PITLANE F1] Dados consultados: ${circuit.name}`,
             );
         } catch (error) {
             failed++;
@@ -263,7 +209,7 @@ export async function updateCircuitResearch(circuits, season) {
         }
 
         await new Promise((resolve) =>
-            setTimeout(resolve, 1500),
+            setTimeout(resolve, 1200),
         );
     }
 
