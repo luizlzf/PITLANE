@@ -1,3 +1,4 @@
+
 const API_BASE = 'https://api.jolpi.ca/ergast/f1';
 
 const SESSION_NAMES = {
@@ -30,23 +31,33 @@ function formatDate(date, time) {
     }).format(parsed);
 }
 
+function getISODate(date, time) {
+    if (!date) return null;
+
+    const normalizedTime = time || '00:00:00Z';
+    const iso = `${date}T${normalizedTime}`;
+
+    return Number.isNaN(new Date(iso).getTime())
+        ? null
+        : new Date(iso).toISOString();
+}
+
 export async function getSeasonCalendar(
     season = new Date().getFullYear(),
 ) {
-    const url = `${API_BASE}/${season}.json?limit=100`;
-
-    const response = await fetch(url, {
-        headers: {
-            'User-Agent': 'PITLANE-F1/1.0',
-            'Accept': 'application/json',
+    const response = await fetch(
+        `${API_BASE}/${season}.json?limit=100`,
+        {
+            headers: {
+                'User-Agent': 'PITLANE-F1/1.0',
+                'Accept': 'application/json',
+            },
+            signal: AbortSignal.timeout(15000),
         },
-        signal: AbortSignal.timeout(15000),
-    });
+    );
 
     if (!response.ok) {
-        throw new Error(
-            `Erro na API da F1: HTTP ${response.status}`,
-        );
+        throw new Error(`Erro na API da F1: HTTP ${response.status}`);
     }
 
     const data = await response.json();
@@ -78,6 +89,7 @@ export async function getSeasonCalendar(
             locality: location.locality,
             country: location.country,
             raceDate: formatDate(race.date, race.time),
+            raceDateISO: getISODate(race.date, race.time),
             sessions,
             url: race.url,
         };
