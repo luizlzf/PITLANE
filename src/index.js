@@ -2,6 +2,7 @@
 import 'dotenv/config';
 import { Client, GatewayIntentBits } from 'discord.js';
 import { loadEvents } from './handlers/eventLoader.js';
+import { loadCommands } from './handlers/commandLoader.js';
 
 const TOKEN = process.env.DISCORD_TOKEN;
 
@@ -16,15 +17,6 @@ const client = new Client({
     ],
 });
 
-client.once('ready', () => {
-    console.log('================================');
-    console.log('        PITLANE F1 ONLINE');
-    console.log('================================');
-    console.log(`Bot: ${client.user.tag}`);
-    console.log(`ID: ${client.user.id}`);
-    console.log(`Servidores: ${client.guilds.cache.size}`);
-});
-
 client.on('error', (error) => {
     console.error('[PITLANE F1] Erro:', error);
 });
@@ -34,5 +26,6 @@ process.on('unhandledRejection', (error) => {
 });
 
 await loadEvents(client);
+await loadCommands(client);
 
 client.login(TOKEN);
