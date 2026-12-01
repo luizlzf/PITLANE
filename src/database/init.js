@@ -12,6 +12,7 @@ export async function initDatabase() {
             broadcasts_channel_id VARCHAR(20),
             circuits_channel_id VARCHAR(20),
             calendar_message_id VARCHAR(20),
+            calendar_message_ids JSONB DEFAULT '[]'::jsonb,
             enabled BOOLEAN DEFAULT TRUE,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
@@ -20,6 +21,11 @@ export async function initDatabase() {
     await query(`
         ALTER TABLE formula1_guild_config
         ADD COLUMN IF NOT EXISTS calendar_message_id VARCHAR(20);
+    `);
+
+    await query(`
+        ALTER TABLE formula1_guild_config
+        ADD COLUMN IF NOT EXISTS calendar_message_ids JSONB DEFAULT '[]'::jsonb;
     `);
 
     console.log('[PITLANE F1] Banco de dados preparado.');
