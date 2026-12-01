@@ -13,10 +13,10 @@ const DIRECT_GUIDES = {
 
     'Las Vegas':
         'https://www.formula1.com/en/latest/article/circuit-guide-everything-you-need-to-know-about-the-las-vegas-strip-circuit.1W9ULMy0aEkvfsJ9tRzItg',
-
-    'Yas Marina Circuit':
-        'https://www.formula1.com/en/racing/2026/united-arab-emirates',
 };
+
+const USER_AGENT =
+    'Mozilla/5.0 (compatible; PITLANEF1/1.0)';
 
 function decodeHtml(value) {
     return value
@@ -24,7 +24,8 @@ function decodeHtml(value) {
         .replace(/&quot;/g, '"')
         .replace(/&#39;/g, "'")
         .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>');
+        .replace(/&gt;/g, '>')
+        .replace(/&nbsp;/g, ' ');
 }
 
 function cleanText(value) {
@@ -34,6 +35,22 @@ function cleanText(value) {
         .replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
+}
+
+async function fetchPage(url) {
+    const response = await fetch(url, {
+        headers: {
+            'User-Agent': USER_AGENT,
+            Accept: 'text/html',
+        },
+        signal: AbortSignal.timeout(25000),
+    });
+
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+    }
+
+    return response.text();
 }
 
 function extractGuideUrl(html) {
@@ -46,16 +63,21 @@ function extractGuideUrl(html) {
     for (const match of links) {
         let url = decodeHtml(match[1]);
 
-        if (url.includes('uddg=')) {
-            try {
-                url = new URL(url, 'https://duckduckgo.com')
-                    .searchParams.get('uddg') || url;
-            } catch {}
+        try {
+            const parsed = new URL(
+                url,
+                'https://duckduckgo.com',
+            );
+
+            if (parsed.searchParams.has('uddg')) {
+                url = parsed.searchParams.get('uddg');
+            }
+        } catch {
+            continue;
         }
 
         if (
             url.startsWith('https://www.formula1.com/')
-            && url.includes('/en/latest/article/')
             && url.includes('circuit-guide')
         ) {
             return url;
@@ -65,66 +87,104 @@ function extractGuideUrl(html) {
     return null;
 }
 
-function extractStatistics(html, circuitName) {
-    const text = cleanText(html);
+function extractNumber(text, patterns) {
+    for (const pattern of patterns) {
+        const match = text.match(pattern);
 
-    const length = text.match(
-        /Circuit length\s*:?\s*([\d.,]+)\s*km/i,
-    );
+        if (match) {
+            const value = match[1] || match[2];
 
-    const corners = text.match(
-        /Number of turns\s*:?\s*(\d+)|has\s+(\d+)\s+turns/i,
-    );
+            if (value) {
+                return Number(value.replace(',', '.'));
+            }
+        }
+    }
 
-    const laps = text.match(
-        /Number of laps\s*:?\s*(\d+)/i,
-    );
+    return null;
+}
 
-    const record = text.match(
-        /(?:Lap record|Fastest lap time)\s*:?\s*([\d:m. ]+?)\s*(?:[-–]\s*)?([A-Za-z][A-Za-z .'-]+?)\s*\((\d{4})\)/i,
-    );
+function extractRecord(text) {
+    const patterns = [
+        /Lap record\s*:?\s*([\d:m.]+s?)\s*[-–]\s*([A-Za-z][A-Za-z .'-]+?)\s*\((\d{4})\)/i,
+        /Race lap record\s*:?\s*([\d:m.]+s?)\s*[-–]\s*([A-Za-z][A-Za-z .'-]+?)\s*\((\d{4})\)/i,
+        /Lap record\s*:?\s*([\d:m.]+s?)\s*([A-Za-z][A-Za-z .'-]+?)\s*\((\d{4})\)/i,
+    ];
 
-    if (!length || !corners || !laps) {
-        throw new Error('Estatísticas incompletas na página oficial.');
+    for (const pattern of patterns) {
+        const match = text.match(pattern);
+
+        if (match) {
+            return {
+                time: match[1].trim(),
+                driver: match[2].trim(),
+                year: Number(match[3]),
+            };
+        }
     }
 
     return {
-        length: Number(length[1].replace(',', '.')),
-        corners: Number(corners[1] || corners[2]),
-        laps: Number(laps[1]),
-        recordTime: record?.[1]?.trim() || null,
-        recordDriver: record?.[2]?.trim() || null,
-        recordYear: record ? Number(record[3]) : null,
+        time: null,
+        driver: null,
+        year: null,
     };
 }
 
-async function fetchPage(url) {
-    const response = await fetch(url, {
-        headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; PITLANEF1/1.0)',
-            'Accept': 'text/html',
-        },
-        signal: AbortSignal.timeout(20000),
-    });
+function extractStatistics(html) {
+    const text = cleanText(html);
 
-    if (!response.ok) {
-        throw new Error(`Página HTTP ${response.status}`);
+    const length = extractNumber(text, [
+        /Circuit length\s*:?\s*([\d.,]+)\s*km/i,
+        /Track length\s*:?\s*([\d.,]+)\s*km/i,
+        /([\d.,]+)\s*km\s*(?:circuit length|track length)/i,
+    ]);
+
+    const corners = extractNumber(text, [
+        /Number of turns\s*:?\s*(\d+)/i,
+        /Number of corners\s*:?\s*(\d+)/i,
+        /(\d+)\s+turns/i,
+        /(\d+)\s+corners/i,
+    ]);
+
+    const laps = extractNumber(text, [
+        /Number of laps\s*:?\s*(\d+)/i,
+        /Race laps\s*:?\s*(\d+)/i,
+        /(\d+)\s+laps/i,
+    ]);
+
+    const record = extractRecord(text);
+
+    if (
+        !Number.isFinite(length)
+        || !Number.isFinite(corners)
+        || !Number.isFinite(laps)
+    ) {
+        throw new Error(
+            'Estatísticas incompletas na página oficial.',
+        );
     }
 
-    return response.text();
+    return {
+        length,
+        corners,
+        laps,
+        recordTime: record.time,
+        recordDriver: record.driver,
+        recordYear: record.year,
+    };
 }
 
 async function searchCircuitGuide(circuit) {
     let guideUrl = DIRECT_GUIDES[circuit.name];
 
     if (!guideUrl) {
-        const term =
-            `${circuit.name} Formula 1 circuit guide key statistics`;
+        const searchTerm =
+            `${circuit.name} Formula 1 official circuit guide statistics`;
 
         const searchUrl =
-            `https://html.duckduckgo.com/html/?q=${encodeURIComponent(term)}`;
+            `https://html.duckduckgo.com/html/?q=${encodeURIComponent(searchTerm)}`;
 
         const searchHtml = await fetchPage(searchUrl);
+
         guideUrl = extractGuideUrl(searchHtml);
     }
 
@@ -133,10 +193,7 @@ async function searchCircuitGuide(circuit) {
     }
 
     const guideHtml = await fetchPage(guideUrl);
-    const statistics = extractStatistics(
-        guideHtml,
-        circuit.name,
-    );
+    const statistics = extractStatistics(guideHtml);
 
     return {
         ...statistics,
@@ -154,10 +211,17 @@ export async function updateCircuitResearch(circuits, season) {
 
             await query(
                 `INSERT INTO formula1_circuit_data (
-                    circuit_key, season, circuit_name,
-                    length_km, corners, race_laps,
-                    record_time, record_driver, record_year,
-                    source_url, fetched_at
+                    circuit_key,
+                    season,
+                    circuit_name,
+                    length_km,
+                    corners,
+                    race_laps,
+                    record_time,
+                    record_driver,
+                    record_year,
+                    source_url,
+                    fetched_at
                 )
                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
                 ON CONFLICT (circuit_key, season)
@@ -198,7 +262,9 @@ export async function updateCircuitResearch(circuits, season) {
             );
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await new Promise((resolve) =>
+            setTimeout(resolve, 1500),
+        );
     }
 
     console.log(
