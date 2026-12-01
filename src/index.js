@@ -7,6 +7,7 @@ import { loadCommands } from './handlers/commandLoader.js';
 import { registerCommands } from './handlers/commandRegister.js';
 import { initDatabase } from './database/init.js';
 import { startSessionAlerts } from './services/sessionAlerts.js';
+import { startNewsScheduler } from './services/newsScheduler.js';
 
 const TOKEN = process.env.DISCORD_TOKEN;
 
@@ -34,11 +35,12 @@ try {
     await loadCommands(client);
     await registerCommands(client);
 
-    await client.login(TOKEN);
-
-    client.once('ready', () => {
+    client.once('clientReady', () => {
         startSessionAlerts(client);
+        startNewsScheduler(client);
     });
+
+    await client.login(TOKEN);
 } catch (error) {
     console.error('[PITLANE F1] Falha na inicialização:', error);
     process.exit(1);
