@@ -1,25 +1,42 @@
 
-import { getSeasonCalendar } from './f1Api.js';
+const OPENF1_API = 'https://api.openf1.org/v1';
 
-export async function getSeasonCircuits(
+export async function getCircuitDetails(
     season = new Date().getFullYear(),
 ) {
-    const calendar = await getSeasonCalendar(season);
+    const response = await fetch(
+        `${OPENF1_API}/meetings?year=${season}`,
+        {
+            headers: {
+                'Accept': 'application/json',
+            },
+            signal: AbortSignal.timeout(15000),
+        },
+    );
 
+    if (!response.ok) {
+        throw new Error(
+            `Erro ao buscar circuitos: HTTP ${response.status}`,
+        );
+    }
+
+    const meetings = await response.json();
     const circuits = new Map();
 
-    for (const race of calendar) {
-        const key = race.circuit;
+    for (const meeting of meetings) {
+        if (meeting.is_cancelled) continue;
 
-        if (!circuits.has(key)) {
-            circuits.set(key, {
-                name: race.circuit,
-                locality: race.locality,
-                country: race.country,
-                grandPrix: race.name,
-                round: race.round,
+        if (!circuits.has(meeting.circuit_key)) {
+            circuits.set(meeting.circuit_key, {
+                circuitKey: meeting.circuit_key,
+                name: meeting.circuit_short_name,
+                locality: meeting.location,
+                country: meeting.country_name,
+                type: meeting.circuit_type,
+                image: meeting.circuit_image,
+                infoUrl: meeting.circuit_info_url,
+                grandPrix: meeting.meeting_name,
                 season,
-                url: race.url,
             });
         }
     }
