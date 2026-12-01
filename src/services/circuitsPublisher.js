@@ -1,6 +1,7 @@
+
 import { EmbedBuilder } from 'discord.js';
 import { query } from '../database/database.js';
-import { getSeasonCircuits } from './f1Circuits.js';
+import { getCircuitDetails } from './f1Circuits.js';
 
 export async function publishSeasonCircuits(
     client,
@@ -27,28 +28,37 @@ export async function publishSeasonCircuits(
         throw new Error('Canal de autódromos inválido.');
     }
 
-    const circuits = await getSeasonCircuits(season);
+    const circuits = await getCircuitDetails(season);
 
     if (!circuits.length) {
         throw new Error('Nenhum autódromo encontrado.');
     }
 
-    const embed = new EmbedBuilder()
-        .setColor(0xE10600)
-        .setTitle(`🏁 Autódromos da Fórmula 1 — ${season}`)
-        .setDescription(
-            circuits.map((circuit) => [
-                `**${circuit.round}. ${circuit.name}**`,
+    const embeds = circuits.map((circuit, index) => {
+        const embed = new EmbedBuilder()
+            .setColor(0xE10600)
+            .setTitle(`${index + 1}. ${circuit.name}`)
+            .setDescription([
+                `🏁 **${circuit.grandPrix}**`,
                 `📍 ${circuit.locality}, ${circuit.country}`,
-                `🏆 ${circuit.grandPrix}`,
-            ].join('\n')).join('\n\n'),
-        )
-        .setFooter({
-            text: `PITLANE F1 • ${circuits.length} autódromos`,
-        })
-        .setTimestamp();
+                `🏟️ Tipo: ${circuit.type || 'Não informado'}`,
+            ].join('\n'))
+            .setFooter({
+                text: `PITLANE F1 • Temporada ${season}`,
+            });
 
-    await channel.send({ embeds: [embed] });
+        if (circuit.image) {
+            embed.setImage(circuit.image);
+        }
+
+        return embed;
+    });
+
+    for (let i = 0; i < embeds.length; i += 10) {
+        await channel.send({
+            embeds: embeds.slice(i, i + 10),
+        });
+    }
 
     return circuits.length;
 }
