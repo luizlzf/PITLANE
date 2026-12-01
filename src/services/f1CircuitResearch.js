@@ -1,6 +1,23 @@
 
 import { query } from '../database/database.js';
 
+const DIRECT_GUIDES = {
+    'Monte Carlo':
+        'https://www.formula1.com/en/latest/article/circuit-guide-everything-you-need-to-know-about-the-circuit-de-monaco.vFsmfGHr6RWyLFtxi58wi',
+
+    'Kuala Lumpur':
+        'https://www.formula1.com/en/latest/article/circuit-guide-everything-you-need-to-know-about-the-sepang-international-circuit.2KTLvyxBXmwVftSJxmYeZ2',
+
+    'Mexico City':
+        'https://www.formula1.com/en/latest/article/circuit-guide-everything-you-need-to-know-about-the-autodromo-hermanos-rodriguez.4D4Jzu2UDBia3HHmFa50zv',
+
+    'Las Vegas':
+        'https://www.formula1.com/en/latest/article/circuit-guide-everything-you-need-to-know-about-the-las-vegas-strip-circuit.1W9ULMy0aEkvfsJ9tRzItg',
+
+    'Yas Marina Circuit':
+        'https://www.formula1.com/en/racing/2026/united-arab-emirates',
+};
+
 function decodeHtml(value) {
     return value
         .replace(/&amp;/g, '&')
@@ -48,32 +65,32 @@ function extractGuideUrl(html) {
     return null;
 }
 
-function extractStatistics(html) {
+function extractStatistics(html, circuitName) {
     const text = cleanText(html);
 
     const length = text.match(
-        /Circuit length:\s*([\d.,]+)\s*km/i,
+        /Circuit length\s*:?\s*([\d.,]+)\s*km/i,
     );
 
     const corners = text.match(
-        /Number of turns:\s*(\d+)/i,
+        /Number of turns\s*:?\s*(\d+)|has\s+(\d+)\s+turns/i,
     );
 
     const laps = text.match(
-        /Number of laps:\s*(\d+)/i,
+        /Number of laps\s*:?\s*(\d+)/i,
     );
 
     const record = text.match(
-        /Lap record:\s*([\dms. ]+?)\s*[-–]\s*(.+?)\s*\((\d{4})\)/i,
+        /(?:Lap record|Fastest lap time)\s*:?\s*([\d:m. ]+?)\s*(?:[-–]\s*)?([A-Za-z][A-Za-z .'-]+?)\s*\((\d{4})\)/i,
     );
 
     if (!length || !corners || !laps) {
-        return null;
+        throw new Error('Estatísticas incompletas na página oficial.');
     }
 
     return {
         length: Number(length[1].replace(',', '.')),
-        corners: Number(corners[1]),
+        corners: Number(corners[1] || corners[2]),
         laps: Number(laps[1]),
         recordTime: record?.[1]?.trim() || null,
         recordDriver: record?.[2]?.trim() || null,
@@ -81,13 +98,8 @@ function extractStatistics(html) {
     };
 }
 
-async function searchCircuitGuide(circuit) {
-    const term = `${circuit.name} Formula 1 circuit guide key statistics`;
-
-    const searchUrl =
-        `https://html.duckduckgo.com/html/?q=${encodeURIComponent(term)}`;
-
-    const searchResponse = await fetch(searchUrl, {
+async function fetchPage(url) {
+    const response = await fetch(url, {
         headers: {
             'User-Agent': 'Mozilla/5.0 (compatible; PITLANEF1/1.0)',
             'Accept': 'text/html',
@@ -95,35 +107,36 @@ async function searchCircuitGuide(circuit) {
         signal: AbortSignal.timeout(20000),
     });
 
-    if (!searchResponse.ok) {
-        throw new Error(`Pesquisa HTTP ${searchResponse.status}`);
+    if (!response.ok) {
+        throw new Error(`Página HTTP ${response.status}`);
     }
 
-    const searchHtml = await searchResponse.text();
-    const guideUrl = extractGuideUrl(searchHtml);
+    return response.text();
+}
+
+async function searchCircuitGuide(circuit) {
+    let guideUrl = DIRECT_GUIDES[circuit.name];
 
     if (!guideUrl) {
-        throw new Error('Guia oficial não encontrado na pesquisa.');
+        const term =
+            `${circuit.name} Formula 1 circuit guide key statistics`;
+
+        const searchUrl =
+            `https://html.duckduckgo.com/html/?q=${encodeURIComponent(term)}`;
+
+        const searchHtml = await fetchPage(searchUrl);
+        guideUrl = extractGuideUrl(searchHtml);
     }
 
-    const guideResponse = await fetch(guideUrl, {
-        headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; PITLANEF1/1.0)',
-            'Accept': 'text/html',
-        },
-        signal: AbortSignal.timeout(20000),
-    });
-
-    if (!guideResponse.ok) {
-        throw new Error(`Guia HTTP ${guideResponse.status}`);
+    if (!guideUrl) {
+        throw new Error('Guia oficial não encontrado.');
     }
 
-    const guideHtml = await guideResponse.text();
-    const statistics = extractStatistics(guideHtml);
-
-    if (!statistics) {
-        throw new Error('Estatísticas não identificadas no guia.');
-    }
+    const guideHtml = await fetchPage(guideUrl);
+    const statistics = extractStatistics(
+        guideHtml,
+        circuit.name,
+    );
 
     return {
         ...statistics,
