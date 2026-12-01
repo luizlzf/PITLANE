@@ -74,8 +74,13 @@ export async function getSeasonCalendar(
         const sessions = Object.entries(SESSION_NAMES)
             .filter(([key]) => race[key]?.date)
             .map(([key, name]) => ({
+                key,
                 name,
                 date: formatDate(
+                    race[key].date,
+                    race[key].time,
+                ),
+                dateISO: getISODate(
                     race[key].date,
                     race[key].time,
                 ),
