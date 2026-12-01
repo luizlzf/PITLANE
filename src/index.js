@@ -1,10 +1,12 @@
 
 import 'dotenv/config';
 import { Client, GatewayIntentBits } from 'discord.js';
+
 import { loadEvents } from './handlers/eventLoader.js';
 import { loadCommands } from './handlers/commandLoader.js';
 import { registerCommands } from './handlers/commandRegister.js';
 import { initDatabase } from './database/init.js';
+import { startSessionAlerts } from './services/sessionAlerts.js';
 
 const TOKEN = process.env.DISCORD_TOKEN;
 
@@ -33,6 +35,10 @@ try {
     await registerCommands(client);
 
     await client.login(TOKEN);
+
+    client.once('ready', () => {
+        startSessionAlerts(client);
+    });
 } catch (error) {
     console.error('[PITLANE F1] Falha na inicialização:', error);
     process.exit(1);
