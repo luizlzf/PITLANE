@@ -1,7 +1,7 @@
+
 import { query } from '../database/database.js';
 
 const OPENF1_API = 'https://api.openf1.org/v1';
-
 const USER_AGENT = 'PITLANE-F1/1.0';
 
 async function fetchJson(url) {
@@ -10,38 +10,36 @@ async function fetchJson(url) {
             Accept: 'application/json',
             'User-Agent': USER_AGENT,
         },
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(25000),
     });
 
     if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${url}`);
+        throw new Error(`HTTP ${response.status}`);
     }
 
     return response.json();
 }
 
-function getCircuitInfoUrl(circuit) {
-    return (
-        circuit.infoUrl
-        || `https://api.multiviewer.app/api/v1/circuits/${circuit.circuitKey}/${circuit.season}`
-    );
-}
-
 async function fetchCircuitGeometry(circuit) {
-    const url = getCircuitInfoUrl(circuit);
-    const data = await fetchJson(url);
-
-    if (!data || typeof data !== 'object') {
-        throw new Error('Resposta inválida da MultiViewer.');
+    if (!circuit.infoUrl) {
+        throw new Error('URL de dados do circuito não encontrada.');
     }
 
-    const corners = Array.isArray(data.corners)
-        ? data.corners.length
-        : null;
+    const data = await fetchJson(circuit.infoUrl);
+
+    if (!Array.isArray(data.corners)) {
+        throw new Error('Dados de curvas indisponíveis.');
+    }
+
+    const corners = data.corners.filter(
+        (corner) =>
+            Number.isFinite(Number(corner.number))
+            && Number(corner.number) > 0,
+    );
 
     return {
-        corners,
-        sourceUrl: url,
+        corners: corners.length || null,
+        sourceUrl: circuit.infoUrl,
     };
 }
 
@@ -50,27 +48,28 @@ async function fetchRaceSessions(circuit, season) {
         `${OPENF1_API}/meetings?year=${season}&circuit_key=${circuit.circuitKey}`,
     );
 
-    if (!meetings.length) return [];
-
-    const meetingKeys = [
-        ...new Set(meetings.map((meeting) => meeting.meeting_key)),
-    ];
-
     const sessions = [];
 
-    for (const meetingKey of meetingKeys) {
-        const meetingSessions = await fetchJson(
-            `${OPENF1_API}/sessions?meeting_key=${meetingKey}`,
+    for (const meeting of meetings) {
+        const items = await fetchJson(
+            `${OPENF1_API}/sessions?meeting_key=${meeting.meeting_key}`,
         );
 
         sessions.push(
-            ...meetingSessions.filter(
+            ...items.filter(
                 (session) => session.session_name === 'Race',
             ),
         );
     }
 
     return sessions;
+}
+
+function formatLapTime(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const remainder = (seconds - minutes * 60).toFixed(3);
+
+    return `${minutes}:${remainder.padStart(6, '0')}`;
 }
 
 async function fetchRaceStatistics(circuit, season) {
@@ -92,7 +91,9 @@ async function fetchRaceStatistics(circuit, season) {
 
         const fastestLap = validLaps.reduce(
             (best, lap) =>
-                lap.lap_duration < best.lap_duration ? lap : best,
+                lap.lap_duration < best.lap_duration
+                    ? lap
+                    : best,
         );
 
         const drivers = await fetchJson(
@@ -100,7 +101,8 @@ async function fetchRaceStatistics(circuit, season) {
         );
 
         const driver = drivers.find(
-            (item) => item.driver_number === fastestLap.driver_number,
+            (item) =>
+                item.driver_number === fastestLap.driver_number,
         );
 
         const raceLaps = Math.max(
@@ -121,13 +123,6 @@ async function fetchRaceStatistics(circuit, season) {
         recordDriver: null,
         recordYear: null,
     };
-}
-
-function formatLapTime(seconds) {
-    const minutes = Math.floor(seconds / 60);
-    const remainder = (seconds - minutes * 60).toFixed(3);
-
-    return `${minutes}:${remainder.padStart(6, '0')}`;
 }
 
 export async function updateCircuitResearch(circuits, season) {
