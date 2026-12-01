@@ -3,6 +3,7 @@ import 'dotenv/config';
 import { Client, GatewayIntentBits } from 'discord.js';
 import { loadEvents } from './handlers/eventLoader.js';
 import { loadCommands } from './handlers/commandLoader.js';
+import { registerCommands } from './handlers/commandRegister.js';
 
 const TOKEN = process.env.DISCORD_TOKEN;
 
@@ -12,9 +13,7 @@ if (!TOKEN) {
 }
 
 const client = new Client({
-    intents: [
-        GatewayIntentBits.Guilds,
-    ],
+    intents: [GatewayIntentBits.Guilds],
 });
 
 client.on('error', (error) => {
@@ -25,7 +24,13 @@ process.on('unhandledRejection', (error) => {
     console.error('[PITLANE F1] Erro não tratado:', error);
 });
 
-await loadEvents(client);
-await loadCommands(client);
+try {
+    await loadEvents(client);
+    await loadCommands(client);
+    await registerCommands(client);
 
-client.login(TOKEN);
+    await client.login(TOKEN);
+} catch (error) {
+    console.error('[PITLANE F1] Falha na inicialização:', error);
+    process.exit(1);
+}
