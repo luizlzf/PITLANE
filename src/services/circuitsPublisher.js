@@ -3,21 +3,6 @@ import { EmbedBuilder } from 'discord.js';
 import { query } from '../database/database.js';
 import { getCircuitDetails } from './f1Circuits.js';
 
-function isValidImageUrl(value) {
-    if (typeof value !== 'string') return false;
-
-    try {
-        const url = new URL(value);
-
-        return (
-            ['https:', 'http:'].includes(url.protocol)
-            && Boolean(url.hostname)
-        );
-    } catch {
-        return false;
-    }
-}
-
 export async function publishSeasonCircuits(
     client,
     guildId,
@@ -49,25 +34,19 @@ export async function publishSeasonCircuits(
         throw new Error('Nenhum autódromo encontrado.');
     }
 
-    const embeds = circuits.map((circuit, index) => {
-        const embed = new EmbedBuilder()
+    const embeds = circuits.map((circuit, index) =>
+        new EmbedBuilder()
             .setColor(0xE10600)
-            .setTitle(`${index + 1}. ${circuit.name}`)
+            .setTitle(`${index + 1}. ${circuit.name || 'Autódromo'}`)
             .setDescription([
-                `🏁 **${circuit.grandPrix}**`,
-                `📍 ${circuit.locality}, ${circuit.country}`,
+                `🏁 **${circuit.grandPrix || 'Grande Prêmio'}**`,
+                `📍 ${circuit.locality || 'Local não informado'}, ${circuit.country || 'País não informado'}`,
                 `🏟️ Tipo: ${circuit.type || 'Não informado'}`,
             ].join('\n'))
             .setFooter({
                 text: `PITLANE F1 • Temporada ${season}`,
-            });
-
-        if (isValidImageUrl(circuit.image)) {
-            embed.setImage(circuit.image);
-        }
-
-        return embed;
-    });
+            }),
+    );
 
     for (let i = 0; i < embeds.length; i += 10) {
         await channel.send({
