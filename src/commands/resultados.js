@@ -1,3 +1,4 @@
+
 import {
     SlashCommandBuilder,
     PermissionFlagsBits,
@@ -19,7 +20,7 @@ export default {
                         .setName('temporada')
                         .setDescription('Ano da temporada')
                         .setRequired(true)
-                        .setMinValue(1950)
+                        .setMinValue(2023)
                         .setMaxValue(2100))
                 .addIntegerOption((option) =>
                     option
@@ -34,6 +35,9 @@ export default {
                         .setDescription('Sessão que deseja publicar')
                         .setRequired(true)
                         .addChoices(
+                            { name: 'Treino Livre 1', value: 'practice1' },
+                            { name: 'Treino Livre 2', value: 'practice2' },
+                            { name: 'Treino Livre 3', value: 'practice3' },
                             { name: 'Corrida', value: 'race' },
                             { name: 'Classificação', value: 'qualifying' },
                             { name: 'Sprint', value: 'sprint' },
