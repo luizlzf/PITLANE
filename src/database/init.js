@@ -28,5 +28,22 @@ export async function initDatabase() {
         ADD COLUMN IF NOT EXISTS calendar_message_ids JSONB DEFAULT '[]'::jsonb;
     `);
 
+    await query(`
+        CREATE TABLE IF NOT EXISTS formula1_circuit_data (
+            circuit_key VARCHAR(100) NOT NULL,
+            season INTEGER NOT NULL,
+            circuit_name TEXT,
+            length_km NUMERIC(7,3),
+            corners INTEGER,
+            race_laps INTEGER,
+            record_time VARCHAR(30),
+            record_driver VARCHAR(100),
+            record_year INTEGER,
+            source_url TEXT,
+            fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (circuit_key, season)
+        );
+    `);
+
     console.log('[PITLANE F1] Banco de dados preparado.');
 }
