@@ -1,18 +1,51 @@
+
 import { query } from '../database/database.js';
 
-const SEARCH_URL = 'https://www.google.com/search?q=';
+function decodeHtml(value) {
+    return value
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>');
+}
 
 function cleanText(value) {
-    return value
+    return decodeHtml(value)
         .replace(/<script[\s\S]*?<\/script>/gi, ' ')
         .replace(/<style[\s\S]*?<\/style>/gi, ' ')
         .replace(/<[^>]+>/g, ' ')
-        .replace(/&nbsp;/g, ' ')
-        .replace(/&amp;/g, '&')
-        .replace(/&#39;/g, "'")
-        .replace(/&quot;/g, '"')
         .replace(/\s+/g, ' ')
         .trim();
+}
+
+function extractGuideUrl(html) {
+    const links = [
+        ...html.matchAll(
+            /class="result__a"[^>]*href="([^"]+)"/gi,
+        ),
+    ];
+
+    for (const match of links) {
+        let url = decodeHtml(match[1]);
+
+        if (url.includes('uddg=')) {
+            try {
+                url = new URL(url, 'https://duckduckgo.com')
+                    .searchParams.get('uddg') || url;
+            } catch {}
+        }
+
+        if (
+            url.startsWith('https://www.formula1.com/')
+            && url.includes('/en/latest/article/')
+            && url.includes('circuit-guide')
+        ) {
+            return url;
+        }
+    }
+
+    return null;
 }
 
 function extractStatistics(html) {
@@ -31,7 +64,7 @@ function extractStatistics(html) {
     );
 
     const record = text.match(
-        /Lap record:\s*([\d:m.\s]+?)\s*[-–]\s*([A-Za-z .'-]+?)\s*\((\d{4})\)/i,
+        /Lap record:\s*([\dms. ]+?)\s*[-–]\s*(.+?)\s*\((\d{4})\)/i,
     );
 
     if (!length || !corners || !laps) {
@@ -51,40 +84,31 @@ function extractStatistics(html) {
 async function searchCircuitGuide(circuit) {
     const term = `${circuit.name} Formula 1 circuit guide key statistics`;
 
-    const response = await fetch(
-        `${SEARCH_URL}${encodeURIComponent(term)}`,
-        {
-            headers: {
-                'User-Agent': 'Mozilla/5.0',
-                'Accept': 'text/html',
-            },
-            signal: AbortSignal.timeout(20000),
-        },
-    );
+    const searchUrl =
+        `https://html.duckduckgo.com/html/?q=${encodeURIComponent(term)}`;
 
-    if (!response.ok) {
-        throw new Error(`Pesquisa HTTP ${response.status}`);
+    const searchResponse = await fetch(searchUrl, {
+        headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; PITLANEF1/1.0)',
+            'Accept': 'text/html',
+        },
+        signal: AbortSignal.timeout(20000),
+    });
+
+    if (!searchResponse.ok) {
+        throw new Error(`Pesquisa HTTP ${searchResponse.status}`);
     }
 
-    const html = await response.text();
-
-    const links = [
-        ...html.matchAll(
-            /https:\/\/www\.formula1\.com\/en\/latest\/article\/[^"& ]+/g,
-        ),
-    ];
-
-    const guideUrl = links
-        .map((match) => match[0].replace(/&amp;/g, '&'))
-        .find((url) => url.includes('circuit-guide'));
+    const searchHtml = await searchResponse.text();
+    const guideUrl = extractGuideUrl(searchHtml);
 
     if (!guideUrl) {
-        throw new Error('Guia oficial não encontrado.');
+        throw new Error('Guia oficial não encontrado na pesquisa.');
     }
 
     const guideResponse = await fetch(guideUrl, {
         headers: {
-            'User-Agent': 'Mozilla/5.0',
+            'User-Agent': 'Mozilla/5.0 (compatible; PITLANEF1/1.0)',
             'Accept': 'text/html',
         },
         signal: AbortSignal.timeout(20000),
@@ -117,17 +141,10 @@ export async function updateCircuitResearch(circuits, season) {
 
             await query(
                 `INSERT INTO formula1_circuit_data (
-                    circuit_key,
-                    season,
-                    circuit_name,
-                    length_km,
-                    corners,
-                    race_laps,
-                    record_time,
-                    record_driver,
-                    record_year,
-                    source_url,
-                    fetched_at
+                    circuit_key, season, circuit_name,
+                    length_km, corners, race_laps,
+                    record_time, record_driver, record_year,
+                    source_url, fetched_at
                 )
                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
                 ON CONFLICT (circuit_key, season)
@@ -156,14 +173,15 @@ export async function updateCircuitResearch(circuits, season) {
             );
 
             updated++;
+
             console.log(
                 `[PITLANE F1] Dados atualizados: ${circuit.name}`,
             );
         } catch (error) {
             failed++;
+
             console.error(
-                `[PITLANE F1] Falha em ${circuit.name}:`,
-                error.message,
+                `[PITLANE F1] Falha em ${circuit.name}: ${error.message}`,
             );
         }
 
@@ -175,4 +193,4 @@ export async function updateCircuitResearch(circuits, season) {
     );
 
     return { updated, failed };
-              }
+}
