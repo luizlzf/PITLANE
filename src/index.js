@@ -4,6 +4,7 @@ import { Client, GatewayIntentBits } from 'discord.js';
 import { loadEvents } from './handlers/eventLoader.js';
 import { loadCommands } from './handlers/commandLoader.js';
 import { registerCommands } from './handlers/commandRegister.js';
+import { initDatabase } from './database/init.js';
 
 const TOKEN = process.env.DISCORD_TOKEN;
 
@@ -25,6 +26,8 @@ process.on('unhandledRejection', (error) => {
 });
 
 try {
+    await initDatabase();
+
     await loadEvents(client);
     await loadCommands(client);
     await registerCommands(client);
