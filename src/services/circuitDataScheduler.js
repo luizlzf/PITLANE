@@ -1,11 +1,13 @@
+
 import { query } from '../database/database.js';
 import { getCircuitDetails } from './f1Circuits.js';
 import { updateCircuitResearch } from './f1CircuitResearch.js';
 
-const UPDATE_INTERVAL = 60 * 60 * 1000;
+const UPDATE_INTERVAL = 7 * 24 * 60 * 60 * 1000;
 const FRESH_DAYS = 7;
 
 let running = false;
+let started = false;
 
 async function refreshCircuitData() {
     if (running) return;
@@ -15,7 +17,9 @@ async function refreshCircuitData() {
     try {
         const season = new Date().getFullYear();
 
-        console.log('[PITLANE F1] Verificando dados dos autódromos...');
+        console.log(
+            '[PITLANE F1] Verificando dados dos autódromos...',
+        );
 
         const circuits = await getCircuitDetails(season);
 
@@ -32,11 +36,15 @@ async function refreshCircuitData() {
         );
 
         const outdatedCircuits = circuits.filter(
-            (circuit) => !freshKeys.has(String(circuit.circuitKey)),
+            (circuit) =>
+                !freshKeys.has(String(circuit.circuitKey)),
         );
 
         if (!outdatedCircuits.length) {
-            console.log('[PITLANE F1] Todos os dados estão atualizados.');
+            console.log(
+                '[PITLANE F1] Todos os dados estão atualizados.',
+            );
+
             return;
         }
 
@@ -56,9 +64,18 @@ async function refreshCircuitData() {
 }
 
 export function startCircuitDataScheduler() {
-    console.log('[PITLANE F1] Agendador de autódromos iniciado.');
+    if (started) return;
+
+    started = true;
+
+    console.log(
+        '[PITLANE F1] Agendador de autódromos iniciado. Atualização semanal.',
+    );
 
     refreshCircuitData();
 
-    setInterval(refreshCircuitData, UPDATE_INTERVAL);
+    setInterval(
+        refreshCircuitData,
+        UPDATE_INTERVAL,
+    );
 }
