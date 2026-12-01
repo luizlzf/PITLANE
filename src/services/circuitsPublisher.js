@@ -3,6 +3,21 @@ import { EmbedBuilder } from 'discord.js';
 import { query } from '../database/database.js';
 import { getCircuitDetails } from './f1Circuits.js';
 
+function isValidImageUrl(value) {
+    if (typeof value !== 'string') return false;
+
+    try {
+        const url = new URL(value);
+
+        return (
+            ['https:', 'http:'].includes(url.protocol)
+            && Boolean(url.hostname)
+        );
+    } catch {
+        return false;
+    }
+}
+
 export async function publishSeasonCircuits(
     client,
     guildId,
@@ -47,7 +62,7 @@ export async function publishSeasonCircuits(
                 text: `PITLANE F1 • Temporada ${season}`,
             });
 
-        if (circuit.image) {
+        if (isValidImageUrl(circuit.image)) {
             embed.setImage(circuit.image);
         }
 
