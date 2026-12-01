@@ -1,0 +1,16 @@
+
+{
+  "name": "pitlane-f1",
+  "version": "1.0.0",
+  "description": "Bot oficial de Fórmula 1 do servidor PITLANE",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.19.3",
+    "dotenv": "^16.4.7"
+  }
+}
