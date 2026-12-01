@@ -8,6 +8,7 @@ import { registerCommands } from './handlers/commandRegister.js';
 import { initDatabase } from './database/init.js';
 import { startSessionAlerts } from './services/sessionAlerts.js';
 import { startNewsScheduler } from './services/newsScheduler.js';
+import { startTransmissionsScheduler } from './services/transmissionsScheduler.js';
 
 const TOKEN = process.env.DISCORD_TOKEN;
 
@@ -39,6 +40,7 @@ try {
         startSessionAlerts(client);
         startNewsScheduler(client);
         startCircuitDataScheduler();
+        startTransmissionsScheduler(client);
     });
 
     await client.login(TOKEN);
