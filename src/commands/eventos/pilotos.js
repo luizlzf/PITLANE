@@ -10,7 +10,7 @@ export async function inscreverPiloto(interaction) {
     if (!(await requireManager(interaction))) return;
 
     const campeonatoId = interaction.options.getInteger('campeonato');
-    const usuario = interaction.options.getUser('usuario');
+    const usuario = interaction.options.getUser('membro');
     const nome = interaction.options.getString('nome') || usuario.username;
 
     const campeonato = await getChampionship(
@@ -111,7 +111,7 @@ export async function removerPiloto(interaction) {
     if (!(await requireManager(interaction))) return;
 
     const campeonatoId = interaction.options.getInteger('campeonato');
-    const usuario = interaction.options.getUser('usuario');
+    const usuario = interaction.options.getUser('membro');
 
     const campeonato = await getChampionship(
         campeonatoId,
