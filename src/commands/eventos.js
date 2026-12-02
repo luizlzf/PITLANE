@@ -508,4 +508,157 @@ export default {
                 }
 
                 const championshipId = interaction.options.getInteger('campeonato');
-                const member = inte
+                
+raction.options.getUser('membro');
+
+                const championship = await getChampionship(
+                    championshipId,
+                    interaction.guildId,
+                );
+
+                if (!championship) {
+                    return interaction.reply({
+                        content: '❌ Campeonato não encontrado neste servidor.',
+                        ephemeral: true,
+                    });
+                }
+
+                const driverResult = await query(
+                    `SELECT id, display_name
+                     FROM championship_drivers
+                     WHERE championship_id = $1
+                       AND guild_id = $2
+                       AND user_id = $3`,
+                    [championshipId, interaction.guildId, member.id],
+                );
+
+                if (!driverResult.rows.length) {
+                    return interaction.reply({
+                        content: '❌ Esse piloto não está inscrito no campeonato.',
+                        ephemeral: true,
+                    });
+                }
+
+                const driver = driverResult.rows[0];
+
+                const results = await query(
+                    `SELECT cr.id
+                     FROM championship_results cr
+                     INNER JOIN championship_rounds rd
+                        ON rd.id = cr.round_id
+                     WHERE rd.championship_id = $1
+                       AND cr.driver_id = $2`,
+                    [championshipId, driver.id],
+                );
+
+                if (results.rows.length) {
+                    return interaction.reply({
+                        content: '⚠️ Não é possível remover esse piloto porque ele já possui resultados registrados.',
+                        ephemeral: true,
+                    });
+                }
+
+                await query(
+                    `DELETE FROM championship_team_drivers
+                     WHERE driver_id = $1`,
+                    [driver.id],
+                );
+
+                await query(
+                    `DELETE FROM championship_drivers
+                     WHERE id = $1`,
+                    [driver.id],
+                );
+
+                return interaction.reply({
+                    content: `✅ O piloto **${driver.display_name}** foi removido do campeonato **${championship.name}**.`,
+                });
+            }
+
+            // CRIAR EQUIPE
+            if (group === 'equipe' && subcommand === 'criar') {
+                if (!hasDirectorRole(interaction)) {
+                    return interaction.reply(createPermissionMessage());
+                }
+
+                const championshipId = interaction.options.getInteger('campeonato');
+                const name = interaction.options.getString('nome');
+
+                const championship = await getChampionship(
+                    championshipId,
+                    interaction.guildId,
+                );
+
+                if (!championship) {
+                    return interaction.reply({
+                        content: '❌ Campeonato não encontrado neste servidor.',
+                        ephemeral: true,
+                    });
+                }
+
+                if (championship.championship_type !== 'team') {
+                    return interaction.reply({
+                        content: '⚠️ Esse campeonato não utiliza o formato por equipes.',
+                        ephemeral: true,
+                    });
+                }
+
+                if (championship.status !== 'active') {
+                    return interaction.reply({
+                        content: '⚠️ Não é possível cadastrar equipes em um campeonato encerrado.',
+                        ephemeral: true,
+                    });
+                }
+
+                const result = await query(
+                    `INSERT INTO championship_teams
+                        (championship_id, name)
+                     VALUES ($1, $2)
+                     ON CONFLICT (championship_id, name)
+                     DO NOTHING
+                     RETURNING id`,
+                    [championshipId, name],
+                );
+
+                if (!result.rows.length) {
+                    return interaction.reply({
+                        content: '⚠️ Essa equipe já está cadastrada nesse campeonato.',
+                        ephemeral: true,
+                    });
+                }
+
+                const embed = new EmbedBuilder()
+                    .setColor(0xE10600)
+                    .setTitle('🏎️ Equipe cadastrada!')
+                    .setDescription(
+                        `A equipe **${name}** foi cadastrada no campeonato **${championship.name}**.`,
+                    )
+                    .addFields({
+                        name: 'Identificação',
+                        value: `#${result.rows[0].id}`,
+                    })
+                    .setFooter({
+                        text: 'PITLANE F1 • Organização',
+                    })
+                    .setTimestamp();
+
+                return interaction.reply({ embeds: [embed] });
+            }
+
+        } catch (error) {
+            console.error('[PITLANE F1] Erro no comando eventos:', error);
+
+            const errorMessage = {
+                content: '❌ Ocorreu um erro ao executar essa operação. Confira os logs do bot.',
+                ephemeral: true,
+            };
+
+            if (interaction.replied || interaction.deferred) {
+                return interaction.followUp(errorMessage);
+            }
+
+            return interaction.reply(errorMessage);
+        }
+    },
+};
+        
