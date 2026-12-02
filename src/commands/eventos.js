@@ -1,6 +1,8 @@
 import {
     SlashCommandBuilder,
-    EmbedBuilder
+    EmbedBuilder,
+    GuildScheduledEventEntityType,
+    GuildScheduledEventPrivacyLevel
 } from 'discord.js';
 
 import { pool } from '../database/database.js';
@@ -344,7 +346,9 @@ export default {
                 );
 
                 return interaction.reply({
-                    content: `Temporada **${nome} (${ano})** criada com sucesso!\nID: **${result.rows[0].id}**`
+                    content:
+                        `Temporada **${nome} (${ano})** criada!\n` +
+                        `ID: **${result.rows[0].id}**`
                 });
             }
 
@@ -379,7 +383,10 @@ export default {
                 );
 
                 return interaction.reply({
-                    content: `Campeonato **${nome}** criado!\nID: **${result.rows[0].id}**\nFormato: **${tipo === 'solo' ? 'Individual' : 'Por equipes'}**`
+                    content:
+                        `Campeonato **${nome}** criado!\n` +
+                        `ID: **${result.rows[0].id}**\n` +
+                        `Formato: **${tipo === 'solo' ? 'Individual' : 'Por equipes'}**`
                 });
             }
 
@@ -402,21 +409,28 @@ export default {
                 }
 
                 const description = result.rows.map(c =>
-                    `**ID ${c.id} — ${c.name}**\nTemporada: ${c.season_name} (${c.year})\nFormato: ${c.championship_type === 'solo' ? 'Individual' : 'Por equipes'}\nStatus: ${c.status}`
+                    `**ID ${c.id} — ${c.name}**\n` +
+                    `Temporada: ${c.season_name} (${c.year})\n` +
+                    `Formato: ${c.championship_type === 'solo' ? 'Individual' : 'Por equipes'}\n` +
+                    `Status: ${c.status}`
                 ).join('\n\n');
 
-                const embed = new EmbedBuilder()
-                    .setTitle('Campeonatos PITLANE F1')
-                    .setDescription(description);
-
-                return interaction.reply({ embeds: [embed] });
+                return interaction.reply({
+                    embeds: [
+                        new EmbedBuilder()
+                            .setTitle('Campeonatos PITLANE F1')
+                            .setDescription(description)
+                    ]
+                });
             }
 
             // INSCREVER PILOTO
             if (group === 'piloto' && subcommand === 'inscrever') {
                 if (!(await requireManager(interaction))) return;
 
-                const championshipId = interaction.options.getInteger('campeonato');
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
+
                 const user = interaction.options.getUser('membro');
 
                 const championship = await getChampionship(
@@ -445,12 +459,15 @@ export default {
                 );
 
                 return interaction.reply({
-                    content: `🏎️ ${user} foi inscrito no campeonato **${championship.name}**.`
+                    content:
+                        `🏎️ ${user} foi inscrito no campeonato **${championship.name}**.`
                 });
             }
-                        // LISTAR PILOTOS
+
+            // LISTAR PILOTOS
             if (group === 'piloto' && subcommand === 'listar') {
-                const championshipId = interaction.options.getInteger('campeonato');
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
 
                 const championship = await getChampionship(
                     championshipId,
@@ -473,8 +490,8 @@ export default {
                 );
 
                 const description = result.rows.length
-                    ? result.rows.map((d, i) =>
-                        `${i + 1}. ${d.display_name} — ID ${d.id}`
+                    ? result.rows.map((driver, index) =>
+                        `${index + 1}. ${driver.display_name} — ID ${driver.id}`
                     ).join('\n')
                     : 'Nenhum piloto inscrito.';
 
@@ -491,7 +508,9 @@ export default {
             if (group === 'piloto' && subcommand === 'remover') {
                 if (!(await requireManager(interaction))) return;
 
-                const championshipId = interaction.options.getInteger('campeonato');
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
+
                 const user = interaction.options.getUser('membro');
 
                 const driver = await pool.query(
@@ -514,13 +533,15 @@ export default {
                     `SELECT cr.id
                      FROM championship_results cr
                      JOIN championship_rounds r ON r.id = cr.round_id
-                     WHERE r.championship_id = $1 AND cr.driver_id = $2`,
+                     WHERE r.championship_id = $1
+                     AND cr.driver_id = $2`,
                     [championshipId, driverId]
                 );
 
                 if (results.rows.length) {
                     return interaction.reply({
-                        content: 'Não é possível remover esse piloto: ele já possui resultados registrados.',
+                        content:
+                            'Não é possível remover esse piloto: ele já possui resultados registrados.',
                         ephemeral: true
                     });
                 }
@@ -540,13 +561,14 @@ export default {
                 return interaction.reply({
                     content: `Piloto ${user} removido do campeonato.`
                 });
-            }
-
-            // CRIAR EQUIPE
+        }
+                        // CRIAR EQUIPE
             if (group === 'equipe' && subcommand === 'criar') {
                 if (!(await requireManager(interaction))) return;
 
-                const championshipId = interaction.options.getInteger('campeonato');
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
+
                 const nome = interaction.options.getString('nome');
 
                 const championship = await getChampionship(
@@ -585,13 +607,16 @@ export default {
                 }
 
                 return interaction.reply({
-                    content: `Equipe **${nome}** criada!\nID: **${result.rows[0].id}**`
+                    content:
+                        `Equipe **${nome}** criada!\n` +
+                        `ID: **${result.rows[0].id}**`
                 });
             }
 
             // LISTAR EQUIPES
             if (group === 'equipe' && subcommand === 'listar') {
-                const championshipId = interaction.options.getInteger('campeonato');
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
 
                 const championship = await getChampionship(
                     championshipId,
@@ -616,7 +641,8 @@ export default {
                     `SELECT t.id, t.name,
                             COUNT(td.driver_id)::int AS drivers
                      FROM championship_teams t
-                     LEFT JOIN championship_team_drivers td ON td.team_id = t.id
+                     LEFT JOIN championship_team_drivers td
+                        ON td.team_id = t.id
                      WHERE t.championship_id = $1
                      GROUP BY t.id
                      ORDER BY t.name`,
@@ -624,8 +650,9 @@ export default {
                 );
 
                 const description = result.rows.length
-                    ? result.rows.map(t =>
-                        `**${t.name}** — ID ${t.id}\nPilotos: ${t.drivers}`
+                    ? result.rows.map(team =>
+                        `**${team.name}** — ID ${team.id}\n` +
+                        `Pilotos: ${team.drivers}`
                     ).join('\n\n')
                     : 'Nenhuma equipe cadastrada.';
 
@@ -642,7 +669,9 @@ export default {
             if (group === 'equipe' && subcommand === 'vincular') {
                 if (!(await requireManager(interaction))) return;
 
-                const championshipId = interaction.options.getInteger('campeonato');
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
+
                 const teamId = interaction.options.getInteger('equipe');
                 const user = interaction.options.getUser('membro');
 
@@ -657,7 +686,8 @@ export default {
                     championship.championship_type !== 'team'
                 ) {
                     return interaction.reply({
-                        content: 'Campeonato inválido, encerrado ou não é por equipes.',
+                        content:
+                            'Campeonato inválido, encerrado ou não é por equipes.',
                         ephemeral: true
                     });
                 }
@@ -685,7 +715,8 @@ export default {
 
                 if (!driver.rows.length) {
                     return interaction.reply({
-                        content: 'Esse piloto ainda não está inscrito no campeonato.',
+                        content:
+                            'Esse piloto ainda não está inscrito no campeonato.',
                         ephemeral: true
                     });
                 }
@@ -712,7 +743,8 @@ export default {
                 );
 
                 return interaction.reply({
-                    content: `Piloto ${user} vinculado à equipe com sucesso!`
+                    content:
+                        `Piloto ${user} vinculado à equipe com sucesso!`
                 });
             }
 
@@ -720,7 +752,9 @@ export default {
             if (group === 'equipe' && subcommand === 'desvincular') {
                 if (!(await requireManager(interaction))) return;
 
-                const championshipId = interaction.options.getInteger('campeonato');
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
+
                 const user = interaction.options.getUser('membro');
 
                 const driver = await pool.query(
@@ -746,7 +780,8 @@ export default {
 
                 if (!result.rows.length) {
                     return interaction.reply({
-                        content: 'Esse piloto não está vinculado a nenhuma equipe.',
+                        content:
+                            'Esse piloto não está vinculado a nenhuma equipe.',
                         ephemeral: true
                     });
                 }
@@ -756,15 +791,18 @@ export default {
                 });
             }
 
-            // CRIAR ETAPA
+            // CRIAR ETAPA + EVENTO OFICIAL DO DISCORD
             if (group === 'etapa' && subcommand === 'criar') {
                 if (!(await requireManager(interaction))) return;
 
-                const championshipId = interaction.options.getInteger('campeonato');
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
+
                 const numero = interaction.options.getInteger('numero');
                 const nome = interaction.options.getString('nome');
                 const dataString = interaction.options.getString('data');
-                const descricao = interaction.options.getString('descricao') || null;
+                const descricao =
+                    interaction.options.getString('descricao') || null;
 
                 const championship = await getChampionship(
                     championshipId,
@@ -789,7 +827,15 @@ export default {
 
                 if (!scheduledAt) {
                     return interaction.reply({
-                        content: 'Data inválida. Use o formato **DD/MM/AAAA HH:MM**.',
+                        content:
+                            'Data inválida. Use **DD/MM/AAAA HH:MM**.',
+                        ephemeral: true
+                    });
+                }
+
+                if (scheduledAt.getTime() <= Date.now()) {
+                    return interaction.reply({
+                        content: 'A data da etapa precisa ser futura.',
                         ephemeral: true
                     });
                 }
@@ -797,7 +843,8 @@ export default {
                 const duplicate = await pool.query(
                     `SELECT id
                      FROM championship_rounds
-                     WHERE championship_id = $1 AND round_number = $2`,
+                     WHERE championship_id = $1
+                     AND round_number = $2`,
                     [championshipId, numero]
                 );
 
@@ -808,6 +855,13 @@ export default {
                     });
                 }
 
+                // Garante a coluna que guarda o ID do evento do Discord.
+                await pool.query(`
+                    ALTER TABLE championship_rounds
+                    ADD COLUMN IF NOT EXISTS discord_event_id TEXT
+                `);
+
+                // Registra a etapa no banco.
                 const result = await pool.query(
                     `INSERT INTO championship_rounds
                      (championship_id, round_number, name, description,
@@ -824,14 +878,79 @@ export default {
                     ]
                 );
 
-                return interaction.reply({
-                    content: `🏁 Etapa **${numero} — ${nome}** criada!\nCampeonato: **${championship.name}**\nData: **${dataString}**\nID da etapa: **${result.rows[0].id}**`
-                });
+                const roundId = result.rows[0].id;
+
+                // Título oficial no Discord.
+                const eventName =
+                    `Campeonato (#${championshipId}) | Etapa (#${roundId})`;
+
+                try {
+                    const scheduledEnd = new Date(
+                        scheduledAt.getTime() + 3 * 60 * 60 * 1000
+                    );
+
+                    const officialEvent =
+                        await interaction.guild.scheduledEvents.create({
+                            name: eventName,
+
+                            description: (
+                                descricao ||
+                                `Etapa ${numero} do campeonato ${championship.name} — PITLANE F1.`
+                            ).slice(0, 1000),
+
+                            scheduledStartTime: scheduledAt,
+                            scheduledEndTime: scheduledEnd,
+
+                            privacyLevel:
+                                GuildScheduledEventPrivacyLevel.GuildOnly,
+
+                            entityType:
+                                GuildScheduledEventEntityType.External,
+
+                            entityMetadata: {
+                                location: 'Evento PITLANE F1'
+                            }
+                        });
+
+                    // Guarda o ID do evento oficial para futuras alterações.
+                    await pool.query(
+                        `UPDATE championship_rounds
+                         SET discord_event_id = $1
+                         WHERE id = $2`,
+                        [officialEvent.id, roundId]
+                    );
+
+                    return interaction.reply({
+                        content:
+                            `🏁 Etapa **${numero} — ${nome}** criada!\n` +
+                            `Campeonato: **${championship.name}** (#${championshipId})\n` +
+                            `ID da etapa: **${roundId}**\n` +
+                            `Data: **${dataString}**\n\n` +
+                            `📅 Evento oficial criado no Discord:\n` +
+                            `**${eventName}**`
+                    });
+
+                } catch (eventError) {
+                    console.error(
+                        '[EVENTOS] Erro ao criar evento oficial:',
+                        eventError
+                    );
+
+                    return interaction.reply({
+                        content:
+                            `⚠️ A etapa **${nome}** foi registrada no banco, ` +
+                            `mas não consegui criar o evento oficial do Discord.\n` +
+                            `ID da etapa: **${roundId}**\n` +
+                            `Verifique se o bot possui a permissão **Gerenciar eventos**.`,
+                        ephemeral: true
+                    });
+                }
             }
 
             // LISTAR ETAPAS
             if (group === 'etapa' && subcommand === 'listar') {
-                const championshipId = interaction.options.getInteger('campeonato');
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
 
                 const championship = await getChampionship(
                     championshipId,
@@ -855,7 +974,8 @@ export default {
 
                 if (!result.rows.length) {
                     return interaction.reply({
-                        content: 'Esse campeonato ainda não possui etapas.',
+                        content:
+                            'Esse campeonato ainda não possui etapas.',
                         ephemeral: true
                     });
                 }
@@ -866,7 +986,13 @@ export default {
                             timeZone: 'America/Sao_Paulo'
                         });
 
-                    return `**Etapa ${round.round_number} — ${round.name}**\nID: ${round.id}\nData: ${date}\nStatus: ${round.status}`;
+                    return (
+                        `**Etapa ${round.round_number} — ${round.name}**\n` +
+                        `ID: ${round.id}\n` +
+                        `Data: ${date}\n` +
+                        `Status: ${round.status}\n` +
+                        `Evento Discord: ${round.discord_event_id ? 'Criado' : 'Não criado'}`
+                    );
                 }).join('\n\n');
 
                 return interaction.reply({
@@ -882,7 +1008,8 @@ export default {
             console.error('[EVENTOS]', error);
 
             const message = {
-                content: 'Ocorreu um erro ao executar esse comando. Verifique os logs do bot.',
+                content:
+                    'Ocorreu um erro ao executar esse comando. Verifique os logs do bot.',
                 ephemeral: true
             };
 
