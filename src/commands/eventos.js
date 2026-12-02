@@ -37,7 +37,6 @@ export default {
         .setName('eventos')
         .setDescription('Gerenciamento de eventos e campeonatos PITLANE.')
 
-        // TEMPORADAS
         .addSubcommandGroup((group) =>
             group
                 .setName('temporada')
@@ -64,7 +63,6 @@ export default {
                 ),
         )
 
-        // CAMPEONATOS
         .addSubcommandGroup((group) =>
             group
                 .setName('campeonato')
@@ -93,14 +91,8 @@ export default {
                                 .setDescription('Formato do campeonato.')
                                 .setRequired(true)
                                 .addChoices(
-                                    {
-                                        name: 'Individual (Solo)',
-                                        value: 'solo',
-                                    },
-                                    {
-                                        name: 'Por equipes',
-                                        value: 'team',
-                                    },
+                                    { name: 'Individual (Solo)', value: 'solo' },
+                                    { name: 'Por equipes', value: 'team' },
                                 ),
                         ),
                 )
@@ -111,7 +103,6 @@ export default {
                 ),
         )
 
-        // PILOTOS
         .addSubcommandGroup((group) =>
             group
                 .setName('piloto')
@@ -119,7 +110,7 @@ export default {
                 .addSubcommand((subcommand) =>
                     subcommand
                         .setName('inscrever')
-                        .setDescription('Inscrever um piloto em um campeonato.')
+                        .setDescription('Inscrever um piloto.')
                         .addIntegerOption((option) =>
                             option
                                 .setName('campeonato')
@@ -137,7 +128,7 @@ export default {
                 .addSubcommand((subcommand) =>
                     subcommand
                         .setName('listar')
-                        .setDescription('Listar os pilotos de um campeonato.')
+                        .setDescription('Listar pilotos de um campeonato.')
                         .addIntegerOption((option) =>
                             option
                                 .setName('campeonato')
@@ -149,7 +140,7 @@ export default {
                 .addSubcommand((subcommand) =>
                     subcommand
                         .setName('remover')
-                        .setDescription('Remover um piloto de um campeonato.')
+                        .setDescription('Remover um piloto.')
                         .addIntegerOption((option) =>
                             option
                                 .setName('campeonato')
@@ -166,15 +157,14 @@ export default {
                 ),
         )
 
-        // EQUIPES
         .addSubcommandGroup((group) =>
             group
                 .setName('equipe')
-                .setDescription('Gerenciar equipes dos campeonatos.')
+                .setDescription('Gerenciar equipes.')
                 .addSubcommand((subcommand) =>
                     subcommand
                         .setName('criar')
-                        .setDescription('Cadastrar uma equipe em um campeonato.')
+                        .setDescription('Cadastrar uma equipe.')
                         .addIntegerOption((option) =>
                             option
                                 .setName('campeonato')
@@ -193,13 +183,38 @@ export default {
                 .addSubcommand((subcommand) =>
                     subcommand
                         .setName('listar')
-                        .setDescription('Listar equipes de um campeonato.')
+                        .setDescription('Listar equipes.')
                         .addIntegerOption((option) =>
                             option
                                 .setName('campeonato')
                                 .setDescription('ID do campeonato.')
                                 .setRequired(true)
                                 .setMinValue(1),
+                        ),
+                )
+                .addSubcommand((subcommand) =>
+                    subcommand
+                        .setName('vincular')
+                        .setDescription('Vincular piloto a uma equipe.')
+                        .addIntegerOption((option) =>
+                            option
+                                .setName('campeonato')
+                                .setDescription('ID do campeonato.')
+                                .setRequired(true)
+                                .setMinValue(1),
+                        )
+                        .addIntegerOption((option) =>
+                            option
+                                .setName('equipe')
+                                .setDescription('ID da equipe.')
+                                .setRequired(true)
+                                .setMinValue(1),
+                        )
+                        .addUserOption((option) =>
+                            option
+                                .setName('membro')
+                                .setDescription('Piloto que será vinculado.')
+                                .setRequired(true),
                         ),
                 ),
         ),
@@ -209,7 +224,6 @@ export default {
         const subcommand = interaction.options.getSubcommand();
 
         try {
-            // CRIAR TEMPORADA
             if (group === 'temporada' && subcommand === 'criar') {
                 if (!hasDirectorRole(interaction)) {
                     return interaction.reply(createPermissionMessage());
@@ -225,12 +239,7 @@ export default {
                      ON CONFLICT (guild_id, name, year)
                      DO NOTHING
                      RETURNING id`,
-                    [
-                        interaction.guildId,
-                        name,
-                        year,
-                        interaction.user.id,
-                    ],
+                    [interaction.guildId, name, year, interaction.user.id],
                 );
 
                 if (!result.rows.length) {
@@ -243,35 +252,16 @@ export default {
                 const embed = new EmbedBuilder()
                     .setColor(0xE10600)
                     .setTitle('🏁 Temporada criada!')
-                    .setDescription(
-                        `A temporada **${name}** foi cadastrada com sucesso.`,
-                    )
+                    .setDescription(`A temporada **${name}** foi cadastrada.`)
                     .addFields(
-                        {
-                            name: 'Identificação',
-                            value: `#${result.rows[0].id}`,
-                            inline: true,
-                        },
-                        {
-                            name: 'Ano',
-                            value: String(year),
-                            inline: true,
-                        },
-                        {
-                            name: 'Status',
-                            value: '🟢 Ativa',
-                            inline: true,
-                        },
+                        { name: 'Identificação', value: `#${result.rows[0].id}`, inline: true },
+                        { name: 'Ano', value: String(year), inline: true },
                     )
-                    .setFooter({
-                        text: 'PITLANE F1 • Organização',
-                    })
                     .setTimestamp();
 
                 return interaction.reply({ embeds: [embed] });
             }
 
-            // CRIAR CAMPEONATO
             if (group === 'campeonato' && subcommand === 'criar') {
                 if (!hasDirectorRole(interaction)) {
                     return interaction.reply(createPermissionMessage());
@@ -310,53 +300,26 @@ export default {
                     [seasonId, interaction.guildId, name, type],
                 );
 
-                const typeName = type === 'solo'
-                    ? 'Individual (Solo)'
-                    : 'Por equipes';
-
                 const embed = new EmbedBuilder()
                     .setColor(0xE10600)
                     .setTitle('🏆 Campeonato criado!')
-                    .setDescription(
-                        `O campeonato **${name}** foi cadastrado.`,
-                    )
+                    .setDescription(`O campeonato **${name}** foi cadastrado.`)
                     .addFields(
-                        {
-                            name: 'Identificação',
-                            value: `#${result.rows[0].id}`,
-                            inline: true,
-                        },
-                        {
-                            name: 'Formato',
-                            value: typeName,
-                            inline: true,
-                        },
-                        {
-                            name: 'Temporada',
-                            value: `${season.rows[0].name} (${season.rows[0].year})`,
-                        },
+                        { name: 'Identificação', value: `#${result.rows[0].id}`, inline: true },
+                        { name: 'Formato', value: type === 'solo' ? 'Individual' : 'Por equipes', inline: true },
+                        { name: 'Temporada', value: `${season.rows[0].name} (${season.rows[0].year})` },
                     )
-                    .setFooter({
-                        text: 'PITLANE F1 • Organização',
-                    })
                     .setTimestamp();
 
                 return interaction.reply({ embeds: [embed] });
             }
 
-            // LISTAR CAMPEONATOS
             if (group === 'campeonato' && subcommand === 'listar') {
                 const result = await query(
-                    `SELECT
-                        c.id,
-                        c.name,
-                        c.championship_type,
-                        c.status,
-                        s.name AS season_name,
-                        s.year AS season_year
+                    `SELECT c.id, c.name, c.championship_type, c.status,
+                            s.name AS season_name, s.year AS season_year
                      FROM championships c
-                     INNER JOIN championship_seasons s
-                        ON s.id = c.season_id
+                     INNER JOIN championship_seasons s ON s.id = c.season_id
                      WHERE c.guild_id = $1
                      ORDER BY c.id DESC`,
                     [interaction.guildId],
@@ -369,36 +332,19 @@ export default {
                     });
                 }
 
-                const description = result.rows.map((championship) => {
-                    const type = championship.championship_type === 'solo'
-                        ? 'Individual'
-                        : 'Por equipes';
-
-                    const status = championship.status === 'active'
-                        ? '🟢 Ativo'
-                        : `⚪ ${championship.status}`;
-
-                    return [
-                        `**#${championship.id} — ${championship.name}**`,
-                        `Formato: ${type}`,
-                        `Temporada: ${championship.season_name} (${championship.season_year})`,
-                        `Status: ${status}`,
-                    ].join('\n');
-                }).join('\n\n');
+                const description = result.rows.map((c) =>
+                    `**#${c.id} — ${c.name}**\nFormato: ${c.championship_type === 'solo' ? 'Individual' : 'Por equipes'}\nTemporada: ${c.season_name} (${c.season_year})\nStatus: ${c.status}`,
+                ).join('\n\n');
 
                 const embed = new EmbedBuilder()
                     .setColor(0xE10600)
                     .setTitle('🏆 Campeonatos PITLANE F1')
                     .setDescription(description.slice(0, 4000))
-                    .setFooter({
-                        text: `${result.rows.length} campeonato(s) cadastrado(s)`,
-                    })
                     .setTimestamp();
 
                 return interaction.reply({ embeds: [embed] });
             }
 
-            // INSCREVER PILOTO
             if (group === 'piloto' && subcommand === 'inscrever') {
                 if (!hasDirectorRole(interaction)) {
                     return interaction.reply(createPermissionMessage());
@@ -407,21 +353,18 @@ export default {
                 const championshipId = interaction.options.getInteger('campeonato');
                 const member = interaction.options.getUser('membro');
 
-                const championship = await getChampionship(
-                    championshipId,
-                    interaction.guildId,
-                );
+                const championship = await getChampionship(championshipId, interaction.guildId);
 
                 if (!championship) {
                     return interaction.reply({
-                        content: '❌ Campeonato não encontrado neste servidor.',
+                        content: '❌ Campeonato não encontrado.',
                         ephemeral: true,
                     });
                 }
 
                 if (championship.status !== 'active') {
                     return interaction.reply({
-                        content: '⚠️ Não é possível inscrever pilotos em um campeonato encerrado.',
+                        content: '⚠️ Campeonato encerrado.',
                         ephemeral: true,
                     });
                 }
@@ -435,12 +378,7 @@ export default {
                      ON CONFLICT (championship_id, user_id)
                      DO NOTHING
                      RETURNING id`,
-                    [
-                        championshipId,
-                        interaction.guildId,
-                        member.id,
-                        guildMember.displayName,
-                    ],
+                    [championshipId, interaction.guildId, member.id, guildMember.displayName],
                 );
 
                 if (!result.rows.length) {
@@ -450,42 +388,26 @@ export default {
                     });
                 }
 
-                const embed = new EmbedBuilder()
-                    .setColor(0xE10600)
-                    .setTitle('🏁 Piloto inscrito!')
-                    .setDescription(
-                        `${member} foi inscrito no campeonato **${championship.name}**.`,
-                    )
-                    .addFields({
-                        name: 'Identificação do campeonato',
-                        value: `#${championship.id}`,
-                    })
-                    .setTimestamp();
-
-                return interaction.reply({ embeds: [embed] });
+                return interaction.reply({
+                    content: `🏁 ${member} foi inscrito no campeonato **${championship.name}**!`,
+                });
             }
 
-            // LISTAR PILOTOS
             if (group === 'piloto' && subcommand === 'listar') {
                 const championshipId = interaction.options.getInteger('campeonato');
-
-                const championship = await getChampionship(
-                    championshipId,
-                    interaction.guildId,
-                );
+                const championship = await getChampionship(championshipId, interaction.guildId);
 
                 if (!championship) {
                     return interaction.reply({
-                        content: '❌ Campeonato não encontrado neste servidor.',
+                        content: '❌ Campeonato não encontrado.',
                         ephemeral: true,
                     });
                 }
 
                 const result = await query(
-                    `SELECT id, user_id, display_name, registered_at
+                    `SELECT id, user_id, display_name
                      FROM championship_drivers
-                     WHERE championship_id = $1
-                       AND guild_id = $2
+                     WHERE championship_id = $1 AND guild_id = $2
                      ORDER BY display_name ASC`,
                     [championshipId, interaction.guildId],
                 );
@@ -497,23 +419,19 @@ export default {
                     });
                 }
 
-                const description = result.rows.map((driver, index) => {
-                    return `**${index + 1}.** <@${driver.user_id}> — ${driver.display_name}`;
-                }).join('\n');
+                const description = result.rows.map((driver, index) =>
+                    `**${index + 1}.** <@${driver.user_id}> — ${driver.display_name}`,
+                ).join('\n');
 
                 const embed = new EmbedBuilder()
                     .setColor(0xE10600)
                     .setTitle(`🏎️ Pilotos — ${championship.name}`)
                     .setDescription(description.slice(0, 4000))
-                    .setFooter({
-                        text: `${result.rows.length} piloto(s) inscrito(s)`,
-                    })
                     .setTimestamp();
 
                 return interaction.reply({ embeds: [embed] });
-            }
-
-            // REMOVER PILOTO
+                                             }
+                                          
             if (group === 'piloto' && subcommand === 'remover') {
                 if (!hasDirectorRole(interaction)) {
                     return interaction.reply(createPermissionMessage());
@@ -522,14 +440,11 @@ export default {
                 const championshipId = interaction.options.getInteger('campeonato');
                 const member = interaction.options.getUser('membro');
 
-                const championship = await getChampionship(
-                    championshipId,
-                    interaction.guildId,
-                );
+                const championship = await getChampionship(championshipId, interaction.guildId);
 
                 if (!championship) {
                     return interaction.reply({
-                        content: '❌ Campeonato não encontrado neste servidor.',
+                        content: '❌ Campeonato não encontrado.',
                         ephemeral: true,
                     });
                 }
@@ -545,7 +460,7 @@ export default {
 
                 if (!driverResult.rows.length) {
                     return interaction.reply({
-                        content: '❌ Esse piloto não está inscrito no campeonato.',
+                        content: '❌ Piloto não encontrado nesse campeonato.',
                         ephemeral: true,
                     });
                 }
@@ -555,10 +470,8 @@ export default {
                 const results = await query(
                     `SELECT cr.id
                      FROM championship_results cr
-                     INNER JOIN championship_rounds rd
-                        ON rd.id = cr.round_id
-                     WHERE rd.championship_id = $1
-                       AND cr.driver_id = $2`,
+                     INNER JOIN championship_rounds rd ON rd.id = cr.round_id
+                     WHERE rd.championship_id = $1 AND cr.driver_id = $2`,
                     [championshipId, driver.id],
                 );
 
@@ -570,23 +483,20 @@ export default {
                 }
 
                 await query(
-                    `DELETE FROM championship_team_drivers
-                     WHERE driver_id = $1`,
+                    `DELETE FROM championship_team_drivers WHERE driver_id = $1`,
                     [driver.id],
                 );
 
                 await query(
-                    `DELETE FROM championship_drivers
-                     WHERE id = $1`,
+                    `DELETE FROM championship_drivers WHERE id = $1`,
                     [driver.id],
                 );
 
                 return interaction.reply({
-                    content: `✅ O piloto **${driver.display_name}** foi removido do campeonato **${championship.name}**.`,
+                    content: `✅ **${driver.display_name}** foi removido do campeonato **${championship.name}**.`,
                 });
             }
 
-            // CRIAR EQUIPE
             if (group === 'equipe' && subcommand === 'criar') {
                 if (!hasDirectorRole(interaction)) {
                     return interaction.reply(createPermissionMessage());
@@ -595,14 +505,11 @@ export default {
                 const championshipId = interaction.options.getInteger('campeonato');
                 const name = interaction.options.getString('nome');
 
-                const championship = await getChampionship(
-                    championshipId,
-                    interaction.guildId,
-                );
+                const championship = await getChampionship(championshipId, interaction.guildId);
 
                 if (!championship) {
                     return interaction.reply({
-                        content: '❌ Campeonato não encontrado neste servidor.',
+                        content: '❌ Campeonato não encontrado.',
                         ephemeral: true,
                     });
                 }
@@ -616,14 +523,13 @@ export default {
 
                 if (championship.status !== 'active') {
                     return interaction.reply({
-                        content: '⚠️ Não é possível cadastrar equipes em um campeonato encerrado.',
+                        content: '⚠️ Campeonato encerrado.',
                         ephemeral: true,
                     });
                 }
 
                 const result = await query(
-                    `INSERT INTO championship_teams
-                        (championship_id, name)
+                    `INSERT INTO championship_teams (championship_id, name)
                      VALUES ($1, $2)
                      ON CONFLICT (championship_id, name)
                      DO NOTHING
@@ -633,78 +539,168 @@ export default {
 
                 if (!result.rows.length) {
                     return interaction.reply({
-                        content: '⚠️ Essa equipe já está cadastrada nesse campeonato.',
+                        content: '⚠️ Essa equipe já está cadastrada.',
                         ephemeral: true,
                     });
                 }
 
-                const embed = new EmbedBuilder()
-                    .setColor(0xE10600)
-                    .setTitle('🏎️ Equipe cadastrada!')
-                    .setDescription(
-                        `A equipe **${name}** foi cadastrada no campeonato **${championship.name}**.`,
-                    )
-                    .addFields({
-                        name: 'Identificação',
-                        value: `#${result.rows[0].id}`,
-                    })
-                    .setFooter({
-                        text: 'PITLANE F1 • Organização',
-                    })
-                    .setTimestamp();
-
-                return interaction.reply({ embeds: [embed] });
+                return interaction.reply({
+                    content: `🏎️ Equipe **${name}** cadastrada com sucesso! ID: **#${result.rows[0].id}**.`,
+                });
             }
 
-            // LISTAR EQUIPES
             if (group === 'equipe' && subcommand === 'listar') {
                 const championshipId = interaction.options.getInteger('campeonato');
-
-                const championship = await getChampionship(
-                    championshipId,
-                    interaction.guildId,
-                );
+                const championship = await getChampionship(championshipId, interaction.guildId);
 
                 if (!championship) {
                     return interaction.reply({
-                        content: '❌ Campeonato não encontrado neste servidor.',
+                        content: '❌ Campeonato não encontrado.',
                         ephemeral: true,
                     });
                 }
 
                 if (championship.championship_type !== 'team') {
                     return interaction.reply({
-                        content: '⚠️ Esse campeonato não utiliza o formato por equipes.',
+                        content: '⚠️ Esse campeonato não utiliza equipes.',
                         ephemeral: true,
                     });
                 }
 
                 const result = await query(
-                    `SELECT id, name
-                     FROM championship_teams
-                     WHERE championship_id = $1
-                     ORDER BY name ASC`,
+                    `SELECT t.id, t.name,
+                            COUNT(td.driver_id)::int AS driver_count
+                     FROM championship_teams t
+                     LEFT JOIN championship_team_drivers td ON td.team_id = t.id
+                     WHERE t.championship_id = $1
+                     GROUP BY t.id, t.name
+                     ORDER BY t.name ASC`,
                     [championshipId],
                 );
 
                 if (!result.rows.length) {
                     return interaction.reply({
-                        content: `Ainda não existem equipes cadastradas em **${championship.name}**.`,
+                        content: `Ainda não existem equipes em **${championship.name}**.`,
                         ephemeral: true,
                     });
                 }
 
-                const description = result.rows.map((team) => {
-                    return `**#${team.id} — ${team.name}**`;
-                }).join('\n');
+                const description = result.rows.map((team) =>
+                    `**#${team.id} — ${team.name}**\nPilotos vinculados: ${team.driver_count}`,
+                ).join('\n\n');
 
                 const embed = new EmbedBuilder()
                     .setColor(0xE10600)
                     .setTitle(`🏎️ Equipes — ${championship.name}`)
                     .setDescription(description.slice(0, 4000))
-                    .setFooter({
-                        text: `${result.rows.length} equipe(s) cadastrada(s)`,
-                    })
+                    .setTimestamp();
+
+                return interaction.reply({ embeds: [embed] });
+            }
+
+            if (group === 'equipe' && subcommand === 'vincular') {
+                if (!hasDirectorRole(interaction)) {
+                    return interaction.reply(createPermissionMessage());
+                }
+
+                const championshipId = interaction.options.getInteger('campeonato');
+                const teamId = interaction.options.getInteger('equipe');
+                const member = interaction.options.getUser('membro');
+
+                const championship = await getChampionship(championshipId, interaction.guildId);
+
+                if (!championship) {
+                    return interaction.reply({
+                        content: '❌ Campeonato não encontrado.',
+                        ephemeral: true,
+                    });
+                }
+
+                if (championship.championship_type !== 'team') {
+                    return interaction.reply({
+                        content: '⚠️ Esse campeonato não utiliza equipes.',
+                        ephemeral: true,
+                    });
+                }
+
+                if (championship.status !== 'active') {
+                    return interaction.reply({
+                        content: '⚠️ Campeonato encerrado.',
+                        ephemeral: true,
+                    });
+                }
+
+                const teamResult = await query(
+                    `SELECT id, name
+                     FROM championship_teams
+                     WHERE id = $1 AND championship_id = $2`,
+                    [teamId, championshipId],
+                );
+
+                if (!teamResult.rows.length) {
+                    return interaction.reply({
+                        content: '❌ Equipe não encontrada nesse campeonato. Confira o ID.',
+                        ephemeral: true,
+                    });
+                }
+
+                const driverResult = await query(
+                    `SELECT id, display_name
+                     FROM championship_drivers
+                     WHERE championship_id = $1
+                       AND guild_id = $2
+                       AND user_id = $3`,
+                    [championshipId, interaction.guildId, member.id],
+                );
+
+                if (!driverResult.rows.length) {
+                    return interaction.reply({
+                        content: '❌ Esse membro não está inscrito como piloto nesse campeonato.',
+                        ephemeral: true,
+                    });
+                }
+
+                const driver = driverResult.rows[0];
+                const team = teamResult.rows[0];
+
+                const existingTeam = await query(
+                    `SELECT t.id, t.name
+                     FROM championship_team_drivers td
+                     INNER JOIN championship_teams t ON t.id = td.team_id
+                     WHERE td.driver_id = $1`,
+                    [driver.id],
+                );
+
+                if (existingTeam.rows.length) {
+                    const currentTeam = existingTeam.rows[0];
+
+                    if (Number(currentTeam.id) === Number(team.id)) {
+                        return interaction.reply({
+                            content: `⚠️ **${driver.display_name}** já está na equipe **${team.name}**.`,
+                            ephemeral: true,
+                        });
+                    }
+
+                    return interaction.reply({
+                        content: `⚠️ **${driver.display_name}** já pertence à equipe **${currentTeam.name}**. Remova o vínculo atual antes de vinculá-lo a outra equipe.`,
+                        ephemeral: true,
+                    });
+                }
+
+                await query(
+                    `INSERT INTO championship_team_drivers (team_id, driver_id)
+                     VALUES ($1, $2)`,
+                    [team.id, driver.id],
+                );
+
+                const embed = new EmbedBuilder()
+                    .setColor(0xE10600)
+                    .setTitle('🏁 Piloto vinculado!')
+                    .setDescription(`${member} foi vinculado à equipe **${team.name}**.`)
+                    .addFields(
+                        { name: 'Campeonato', value: championship.name, inline: true },
+                        { name: 'Equipe', value: team.name, inline: true },
+                    )
                     .setTimestamp();
 
                 return interaction.reply({ embeds: [embed] });
@@ -726,3 +722,4 @@ export default {
         }
     },
 };
+                    
