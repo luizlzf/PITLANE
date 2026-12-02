@@ -1,3 +1,4 @@
+
 import { EmbedBuilder } from 'discord.js';
 import { pool } from '../../database/database.js';
 import {
@@ -50,6 +51,67 @@ export async function criarTemporada(interaction) {
     return interaction.reply({ embeds: [embed] });
 }
 
+export async function listarTemporadas(interaction) {
+    await interaction.deferReply();
+
+    try {
+        const result = await pool.query(
+            `SELECT
+                s.id,
+                s.name,
+                s.year,
+                s.status,
+                COUNT(c.id) AS championships_count
+             FROM championship_seasons s
+             LEFT JOIN championships c
+                ON c.season_id = s.id
+             WHERE s.guild_id = $1
+             GROUP BY s.id, s.name, s.year, s.status
+             ORDER BY s.year DESC, s.id DESC`,
+            [interaction.guildId]
+        );
+
+        if (result.rowCount === 0) {
+            return interaction.editReply(
+                'Nenhuma temporada cadastrada neste servidor.'
+            );
+        }
+
+        const temporadasTexto = result.rows.map(temporada => {
+            const status = temporada.status === 'active'
+                ? '🟢 Ativa'
+                : '🔴 Encerrada';
+
+            return (
+                `🏆 **${temporada.name} (${temporada.year})**\n` +
+                `└ ID: \`${temporada.id}\`\n` +
+                `└ Status: ${status}\n` +
+                `└ Campeonatos: ${temporada.championships_count}`
+            );
+        });
+
+        const embed = new EmbedBuilder()
+            .setColor('#E10600')
+            .setTitle('🏁 Temporadas cadastradas')
+            .setDescription(temporadasTexto.join('\n\n'))
+            .setFooter({
+                text: `PITLANE F1 • ${result.rowCount} temporada(s)`
+            })
+            .setTimestamp();
+
+        return interaction.editReply({
+            embeds: [embed]
+        });
+
+    } catch (error) {
+        console.error('[LISTAR TEMPORADAS]', error);
+
+        return interaction.editReply(
+            'Ocorreu um erro ao consultar as temporadas.'
+        );
+    }
+}
+
 export async function removerTemporada(interaction) {
     if (!(await requireManager(interaction))) return;
 
@@ -62,7 +124,6 @@ export async function removerTemporada(interaction) {
     let discordEventIds = [];
 
     try {
-        // Garante que a coluna exista antes de consultar os eventos.
         await client.query(`
             ALTER TABLE championship_rounds
             ADD COLUMN IF NOT EXISTS discord_event_id TEXT
@@ -90,7 +151,6 @@ export async function removerTemporada(interaction) {
 
         const temporada = temporadaResult.rows[0];
 
-        // Guarda os eventos oficiais do Discord antes de apagar as etapas.
         const eventsResult = await client.query(
             `SELECT cr.discord_event_id
              FROM championship_rounds cr
@@ -105,7 +165,6 @@ export async function removerTemporada(interaction) {
             .map(row => row.discord_event_id)
             .filter(Boolean);
 
-        // Apaga os resultados das etapas da temporada.
         await client.query(
             `DELETE FROM championship_results
              WHERE round_id IN (
@@ -118,7 +177,6 @@ export async function removerTemporada(interaction) {
             [temporadaId]
         );
 
-        // Apaga os vínculos entre pilotos e equipes.
         await client.query(
             `DELETE FROM championship_team_drivers
              WHERE team_id IN (
@@ -131,7 +189,6 @@ export async function removerTemporada(interaction) {
             [temporadaId]
         );
 
-        // Apaga equipes.
         await client.query(
             `DELETE FROM championship_teams
              WHERE championship_id IN (
@@ -142,7 +199,6 @@ export async function removerTemporada(interaction) {
             [temporadaId]
         );
 
-        // Apaga pilotos inscritos.
         await client.query(
             `DELETE FROM championship_drivers
              WHERE championship_id IN (
@@ -153,7 +209,6 @@ export async function removerTemporada(interaction) {
             [temporadaId]
         );
 
-        // Apaga a tabela de pontuação personalizada.
         await client.query(
             `DELETE FROM championship_points
              WHERE championship_id IN (
@@ -164,7 +219,6 @@ export async function removerTemporada(interaction) {
             [temporadaId]
         );
 
-        // Apaga as etapas.
         await client.query(
             `DELETE FROM championship_rounds
              WHERE championship_id IN (
@@ -175,14 +229,12 @@ export async function removerTemporada(interaction) {
             [temporadaId]
         );
 
-        // Apaga os campeonatos.
         await client.query(
             `DELETE FROM championships
              WHERE season_id = $1`,
             [temporadaId]
         );
 
-        // Apaga a temporada.
         await client.query(
             `DELETE FROM championship_seasons
              WHERE id = $1 AND guild_id = $2`,
@@ -192,7 +244,6 @@ export async function removerTemporada(interaction) {
         await client.query('COMMIT');
         transactionStarted = false;
 
-        // Exclui os eventos do Discord somente depois do COMMIT.
         const deletionResults = await Promise.all(
             discordEventIds.map(eventId =>
                 deleteDiscordEvent(interaction.guild, eventId)
@@ -251,3 +302,4 @@ export async function removerTemporada(interaction) {
         client.release();
     }
 }
+    
