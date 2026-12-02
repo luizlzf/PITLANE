@@ -127,7 +127,7 @@ export async function vincularPiloto(interaction) {
 
     const campeonatoId = interaction.options.getInteger('campeonato');
     const equipeId = interaction.options.getInteger('equipe');
-    const usuario = interaction.options.getUser('usuario');
+    const usuario = interaction.options.getUser('membro');
 
     const campeonato = await getChampionship(
         campeonatoId,
@@ -212,7 +212,7 @@ export async function desvincularPiloto(interaction) {
     if (!(await requireManager(interaction))) return;
 
     const campeonatoId = interaction.options.getInteger('campeonato');
-    const usuario = interaction.options.getUser('usuario');
+    const usuario = interaction.options.getUser('membro');
 
     const campeonato = await getChampionship(
         campeonatoId,
