@@ -164,6 +164,32 @@ export default {
                                 .setRequired(true),
                         ),
                 ),
+        )
+
+        // EQUIPES
+        .addSubcommandGroup((group) =>
+            group
+                .setName('equipe')
+                .setDescription('Gerenciar equipes dos campeonatos.')
+                .addSubcommand((subcommand) =>
+                    subcommand
+                        .setName('criar')
+                        .setDescription('Cadastrar uma equipe em um campeonato.')
+                        .addIntegerOption((option) =>
+                            option
+                                .setName('campeonato')
+                                .setDescription('ID do campeonato.')
+                                .setRequired(true)
+                                .setMinValue(1),
+                        )
+                        .addStringOption((option) =>
+                            option
+                                .setName('nome')
+                                .setDescription('Nome da equipe.')
+                                .setRequired(true)
+                                .setMaxLength(100),
+                        ),
+                ),
         ),
 
     async execute(interaction) {
@@ -482,83 +508,4 @@ export default {
                 }
 
                 const championshipId = interaction.options.getInteger('campeonato');
-                const member = interaction.options.getUser('membro');
-
-                const championship = await getChampionship(
-                    championshipId,
-                    interaction.guildId,
-                );
-
-                if (!championship) {
-                    return interaction.reply({
-                        content: '❌ Campeonato não encontrado neste servidor.',
-                        ephemeral: true,
-                    });
-                }
-
-                const driver = await query(
-                    `SELECT id
-                     FROM championship_drivers
-                     WHERE championship_id = $1
-                       AND guild_id = $2
-                       AND user_id = $3`,
-                    [championshipId, interaction.guildId, member.id],
-                );
-
-                if (!driver.rows.length) {
-                    return interaction.reply({
-                        content: '⚠️ Esse membro não está inscrito no campeonato.',
-                        ephemeral: true,
-                    });
-                }
-
-                const registeredResults = await query(
-                    `SELECT cr.id
-                     FROM championship_results cr
-                     INNER JOIN championship_rounds rd
-                        ON rd.id = cr.round_id
-                     WHERE rd.championship_id = $1
-                       AND cr.driver_id = $2
-                     LIMIT 1`,
-                    [championshipId, driver.rows[0].id],
-                );
-
-                if (registeredResults.rows.length) {
-                    return interaction.reply({
-                        content: '⛔ Esse piloto já possui resultados registrados. Não é possível removê-lo para preservar o histórico do campeonato.',
-                        ephemeral: true,
-                    });
-                }
-
-                await query(
-                    `DELETE FROM championship_team_drivers
-                     WHERE driver_id = $1`,
-                    [driver.rows[0].id],
-                );
-
-                await query(
-                    `DELETE FROM championship_drivers
-                     WHERE id = $1`,
-                    [driver.rows[0].id],
-                );
-
-                return interaction.reply({
-                    content: `✅ <@${member.id}> foi removido do campeonato **${championship.name}**.`,
-                });
-            }
-        } catch (error) {
-            console.error('[PITLANE F1] Erro no comando eventos:', error);
-
-            const errorMessage = {
-                content: '❌ Ocorreu um erro ao executar essa operação. Confira os logs do bot.',
-                ephemeral: true,
-            };
-
-            if (interaction.replied || interaction.deferred) {
-                return interaction.followUp(errorMessage);
-            }
-
-            return interaction.reply(errorMessage);
-        }
-    },
-};
+                const member = inte
