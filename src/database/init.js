@@ -1,4 +1,3 @@
-
 import { query } from './database.js';
 
 export async function initDatabase() {
@@ -140,8 +139,14 @@ export async function initDatabase() {
             created_by VARCHAR(20) NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             finished_at TIMESTAMP,
+            discord_event_id VARCHAR(20),
             UNIQUE (championship_id, round_number)
         );
+    `);
+
+    await query(`
+        ALTER TABLE championship_rounds
+        ADD COLUMN IF NOT EXISTS discord_event_id VARCHAR(20);
     `);
 
     // Resultados individuais de cada piloto em cada etapa
@@ -181,6 +186,49 @@ export async function initDatabase() {
             status VARCHAR(20) NOT NULL DEFAULT 'scheduled',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+    `);
+
+    // Configuração do sistema de solicitações de inscrição
+    await query(`
+        CREATE TABLE IF NOT EXISTS championship_registration_config (
+            guild_id VARCHAR(20) PRIMARY KEY,
+            requests_channel_id VARCHAR(20),
+            program_channel_id VARCHAR(20),
+            message_id VARCHAR(20),
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    `);
+
+    // Solicitações de inscrição nos campeonatos
+    await query(`
+        CREATE TABLE IF NOT EXISTS championship_registration_requests (
+            id BIGSERIAL PRIMARY KEY,
+            guild_id VARCHAR(20) NOT NULL,
+            championship_id BIGINT NOT NULL
+                REFERENCES championships(id) ON DELETE CASCADE,
+            user_id VARCHAR(20) NOT NULL,
+            discord_nick VARCHAR(100) NOT NULL,
+            platform VARCHAR(50) NOT NULL,
+            game_nick VARCHAR(100) NOT NULL,
+            availability TEXT NOT NULL,
+            observations TEXT,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'approved', 'rejected')),
+            reviewed_by VARCHAR(20),
+            reviewed_at TIMESTAMP,
+            review_message_id VARCHAR(20),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    `);
+
+    await query(`
+        CREATE INDEX IF NOT EXISTS idx_championship_requests_guild_status
+        ON championship_registration_requests (guild_id, status);
+    `);
+
+    await query(`
+        CREATE INDEX IF NOT EXISTS idx_championship_requests_user
+        ON championship_registration_requests (guild_id, user_id);
     `);
 
     console.log('[PITLANE F1] Banco de dados preparado.');
