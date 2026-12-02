@@ -50,7 +50,9 @@ export async function inscreverPiloto(interaction) {
     const embed = new EmbedBuilder()
         .setColor(0x27AE60)
         .setTitle('🏎️ Piloto inscrito')
-        .setDescription(`${usuario} foi inscrito no campeonato **${campeonato.name}**.`)
+        .setDescription(
+            `${usuario} foi inscrito no campeonato **${campeonato.name}**.`
+        )
         .addFields({
             name: 'Nick registrado',
             value: nome
@@ -91,9 +93,9 @@ export async function listarPilotos(interaction) {
         });
     }
 
-    const descricao = result.rows.map((piloto, index) => {
-        return `${index + 1}. **${piloto.display_name}** — <@${piloto.user_id}>`;
-    }).join('\n');
+    const descricao = result.rows.map((piloto, index) =>
+        `${index + 1}. **${piloto.display_name}** — <@${piloto.user_id}>`
+    ).join('\n');
 
     const embed = new EmbedBuilder()
         .setColor(0x3498DB)
