@@ -99,9 +99,196 @@ export async function publicarInscricoes(interaction) {
     });
 }
 
-// COMPONENTES
+// BOTÕES DE ANÁLISE DA DIREÇÃO
+async function analisarSolicitacao(interaction, requestId, decision) {
+    if (!(await requireManager(interaction))) return;
+
+    const connection = await pool.connect();
+
+    let request;
+
+    try {
+        await connection.query('BEGIN');
+
+        const result = await connection.query(
+            `SELECT
+                r.*,
+                c.name AS championship_name
+             FROM championship_registration_requests r
+             INNER JOIN championships c
+                ON c.id = r.championship_id
+             WHERE r.id = $1
+               AND r.guild_id = $2
+             FOR UPDATE OF r`,
+            [requestId, interaction.guildId]
+        );
+
+        request = result.rows[0];
+
+        if (!request) {
+            await connection.query('ROLLBACK');
+
+            return interaction.reply({
+                content: '❌ Solicitação não encontrada.',
+                ephemeral: true
+            });
+        }
+
+        if (request.status !== 'pending') {
+            await connection.query('ROLLBACK');
+
+            return interaction.reply({
+                content: '⚠️ Essa solicitação já foi analisada.',
+                ephemeral: true
+            });
+        }
+
+        if (decision === 'aprovar') {
+            // CONFERIR SE O PILOTO JÁ ESTÁ INSCRITO
+            const existing = await connection.query(
+                `SELECT id
+                 FROM championship_drivers
+                 WHERE championship_id = $1
+                   AND user_id = $2`,
+                [request.championship_id, request.user_id]
+            );
+
+            if (existing.rows.length > 0) {
+                await connection.query('ROLLBACK');
+
+                return interaction.reply({
+                    content: '⚠️ Esse membro já está inscrito no campeonato. A solicitação continua pendente.',
+                    ephemeral: true
+                });
+            }
+
+            // CADASTRAR PILOTO AUTOMATICAMENTE
+            await connection.query(
+                `INSERT INTO championship_drivers (
+                    championship_id,
+                    guild_id,
+                    user_id,
+                    display_name
+                )
+                VALUES ($1, $2, $3, $4)`,
+                [
+                    request.championship_id,
+                    interaction.guildId,
+                    request.user_id,
+                    request.game_nick
+                ]
+            );
+
+            await connection.query(
+                `UPDATE championship_registration_requests
+                 SET status = 'approved',
+                     reviewed_by = $1,
+                     reviewed_at = CURRENT_TIMESTAMP
+                 WHERE id = $2`,
+                [interaction.user.id, requestId]
+            );
+        } else {
+            // REGISTRAR RECUSA
+            await connection.query(
+                `UPDATE championship_registration_requests
+                 SET status = 'rejected',
+                     reviewed_by = $1,
+                     reviewed_at = CURRENT_TIMESTAMP
+                 WHERE id = $2`,
+                [interaction.user.id, requestId]
+            );
+        }
+
+        await connection.query('COMMIT');
+    } catch (error) {
+        await connection.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        connection.release();
+    }
+
+    // ATUALIZAR EMBED DA SOLICITAÇÃO
+    const embed = EmbedBuilder.from(interaction.message.embeds[0]);
+
+    const fields = embed.data.fields ?? [];
+
+    const updatedFields = fields.map(field => {
+        if (field.name === 'Situação') {
+            return {
+                ...field,
+                value: decision === 'aprovar'
+                    ? `🟢 Aprovada por <@${interaction.user.id}>`
+                    : `🔴 Recusada por <@${interaction.user.id}>`
+            };
+        }
+
+        return field;
+    });
+
+    embed
+        .setColor(decision === 'aprovar' ? 0x27AE60 : 0xE74C3C)
+        .setFields(updatedFields);
+
+    const disabledButtons = new ActionRowBuilder()
+        .addComponents(
+            new ButtonBuilder()
+                .setCustomId(`eventos:inscricao:aprovar:${requestId}`)
+                .setLabel('Aprovar')
+                .setEmoji('✅')
+                .setStyle(ButtonStyle.Success)
+                .setDisabled(true),
+
+            new ButtonBuilder()
+                .setCustomId(`eventos:inscricao:recusar:${requestId}`)
+                .setLabel('Recusar')
+                .setEmoji('❌')
+                .setStyle(ButtonStyle.Danger)
+                .setDisabled(true)
+        );
+
+    await interaction.update({
+        embeds: [embed],
+        components: [disabledButtons]
+    });
+
+    // AVISAR O MEMBRO NO CANAL DE SOLICITAÇÕES
+    const resultText = decision === 'aprovar'
+        ? `✅ <@${request.user_id}>, sua inscrição no campeonato **${request.championship_name}** foi aprovada!`
+        : `❌ <@${request.user_id}>, sua solicitação para o campeonato **${request.championship_name}** foi recusada.`;
+
+    await interaction.followUp({
+        content: resultText,
+        allowedMentions: {
+            users: [request.user_id]
+        }
+    }).catch(() => {});
+}
+
+// COMPONENTES: BOTÕES, MENU E FORMULÁRIO
 export async function handleComponent(interaction) {
     const customId = interaction.customId;
+
+    // BOTÃO APROVAR
+    if (customId.startsWith('eventos:inscricao:aprovar:')) {
+        const requestId = customId.split(':').pop();
+
+        return analisarSolicitacao(
+            interaction,
+            requestId,
+            'aprovar'
+        );
+    }
+
+    // BOTÃO RECUSAR
+    if (customId.startsWith('eventos:inscricao:recusar:')) {
+        const requestId = customId.split(':').pop();
+
+        return analisarSolicitacao(
+            interaction,
+            requestId,
+            'recusar'
+        );
+    }
 
     // BOTÃO: ABRIR SELEÇÃO DE CAMPEONATO
     if (customId === 'eventos:inscricao:abrir') {
@@ -166,10 +353,10 @@ export async function handleComponent(interaction) {
 
         // VERIFICAR SE JÁ ESTÁ INSCRITO
         const registered = await pool.query(
-            `SELECT cd.id
-             FROM championship_drivers cd
-             WHERE cd.championship_id = $1
-               AND cd.user_id = $2`,
+            `SELECT id
+             FROM championship_drivers
+             WHERE championship_id = $1
+               AND user_id = $2`,
             [championshipId, interaction.user.id]
         );
 
@@ -351,7 +538,7 @@ export async function handleComponent(interaction) {
             });
         }
 
-        // LER CAMPOS DO FORMULÁRIO
+        // LER FORMULÁRIO
         const discordNick = interaction.fields
             .getTextInputValue('discord_nick')
             .trim();
@@ -372,7 +559,7 @@ export async function handleComponent(interaction) {
             .getTextInputValue('observations')
             .trim() || null;
 
-        // CRIAR SOLICITAÇÃO
+        // SALVAR SOLICITAÇÃO
         const saved = await pool.query(
             `INSERT INTO championship_registration_requests (
                 guild_id,
@@ -400,7 +587,6 @@ export async function handleComponent(interaction) {
 
         const requestId = saved.rows[0].id;
 
-        // CRIAR EMBED DA SOLICITAÇÃO
         const embed = new EmbedBuilder()
             .setColor(0xF1C40F)
             .setTitle(`📨 Solicitação de inscrição #${requestId}`)
@@ -451,11 +637,27 @@ export async function handleComponent(interaction) {
             })
             .setTimestamp();
 
+        const buttons = new ActionRowBuilder()
+            .addComponents(
+                new ButtonBuilder()
+                    .setCustomId(`eventos:inscricao:aprovar:${requestId}`)
+                    .setLabel('Aprovar')
+                    .setEmoji('✅')
+                    .setStyle(ButtonStyle.Success),
+
+                new ButtonBuilder()
+                    .setCustomId(`eventos:inscricao:recusar:${requestId}`)
+                    .setLabel('Recusar')
+                    .setEmoji('❌')
+                    .setStyle(ButtonStyle.Danger)
+            );
+
         let message;
 
         try {
             message = await requestsChannel.send({
-                embeds: [embed]
+                embeds: [embed],
+                components: [buttons]
             });
 
             await pool.query(
@@ -473,7 +675,6 @@ export async function handleComponent(interaction) {
             if (message) {
                 await message.delete().catch(() => {});
             }
-
             await pool.query(
                 `DELETE FROM championship_registration_requests
                  WHERE id = $1
@@ -489,4 +690,4 @@ export async function handleComponent(interaction) {
             ephemeral: true
         });
     }
-            }
+}
