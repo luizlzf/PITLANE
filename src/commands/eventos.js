@@ -3,7 +3,7 @@ import {
     EmbedBuilder
 } from 'discord.js';
 
-import pool from '../database/pool.js';
+import { pool } from '../database/database.js';
 
 const MANAGER_ROLE = '🎪 Diretor de Eventos';
 
