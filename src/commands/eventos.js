@@ -5,6 +5,10 @@ import {
 } from 'discord.js';
 
 import {
+    declararCampeaoTemporada
+} from './eventos/campeoes.js';
+
+import {
     configurarPontuacao,
     consultarPontuacao
 } from './eventos/pontuacao.js';
@@ -612,6 +616,30 @@ const data = new SlashCommandBuilder()
                         .setMinValue(1)
                 )
         )
+                                            .addSubcommandGroup(group =>
+    group
+        .setName('campeao')
+        .setDescription('Declaração oficial de campeões')
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('temporada')
+                .setDescription('Declara o campeão de um campeonato')
+                .addIntegerOption(option =>
+                    option
+                        .setName('temporada')
+                        .setDescription('ID da temporada')
+                        .setRequired(true)
+                        .setMinValue(1)
+                )
+                .addIntegerOption(option =>
+                    option
+                        .setName('campeonato')
+                        .setDescription('ID do campeonato')
+                        .setRequired(true)
+                        .setMinValue(1)
+                )
+        )
+
     );
 
 const handlers = {
@@ -637,6 +665,10 @@ const handlers = {
         equipes: consultarRankingEquipes
     },
 
+    campeao: {
+        temporada: declararCampeaoTemporada
+    },
+ 
     piloto: {
         inscrever: inscreverPiloto,
         listar: listarPilotos,
