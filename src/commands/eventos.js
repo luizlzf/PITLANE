@@ -189,6 +189,18 @@ export default {
                                 .setRequired(true)
                                 .setMaxLength(100),
                         ),
+                )
+                .addSubcommand((subcommand) =>
+                    subcommand
+                        .setName('listar')
+                        .setDescription('Listar equipes de um campeonato.')
+                        .addIntegerOption((option) =>
+                            option
+                                .setName('campeonato')
+                                .setDescription('ID do campeonato.')
+                                .setRequired(true)
+                                .setMinValue(1),
+                        ),
                 ),
         ),
 
@@ -508,8 +520,7 @@ export default {
                 }
 
                 const championshipId = interaction.options.getInteger('campeonato');
-                
-raction.options.getUser('membro');
+                const member = interaction.options.getUser('membro');
 
                 const championship = await getChampionship(
                     championshipId,
@@ -645,6 +656,60 @@ raction.options.getUser('membro');
                 return interaction.reply({ embeds: [embed] });
             }
 
+            // LISTAR EQUIPES
+            if (group === 'equipe' && subcommand === 'listar') {
+                const championshipId = interaction.options.getInteger('campeonato');
+
+                const championship = await getChampionship(
+                    championshipId,
+                    interaction.guildId,
+                );
+
+                if (!championship) {
+                    return interaction.reply({
+                        content: '❌ Campeonato não encontrado neste servidor.',
+                        ephemeral: true,
+                    });
+                }
+
+                if (championship.championship_type !== 'team') {
+                    return interaction.reply({
+                        content: '⚠️ Esse campeonato não utiliza o formato por equipes.',
+                        ephemeral: true,
+                    });
+                }
+
+                const result = await query(
+                    `SELECT id, name
+                     FROM championship_teams
+                     WHERE championship_id = $1
+                     ORDER BY name ASC`,
+                    [championshipId],
+                );
+
+                if (!result.rows.length) {
+                    return interaction.reply({
+                        content: `Ainda não existem equipes cadastradas em **${championship.name}**.`,
+                        ephemeral: true,
+                    });
+                }
+
+                const description = result.rows.map((team) => {
+                    return `**#${team.id} — ${team.name}**`;
+                }).join('\n');
+
+                const embed = new EmbedBuilder()
+                    .setColor(0xE10600)
+                    .setTitle(`🏎️ Equipes — ${championship.name}`)
+                    .setDescription(description.slice(0, 4000))
+                    .setFooter({
+                        text: `${result.rows.length} equipe(s) cadastrada(s)`,
+                    })
+                    .setTimestamp();
+
+                return interaction.reply({ embeds: [embed] });
+            }
+
         } catch (error) {
             console.error('[PITLANE F1] Erro no comando eventos:', error);
 
@@ -661,4 +726,3 @@ raction.options.getUser('membro');
         }
     },
 };
-        
