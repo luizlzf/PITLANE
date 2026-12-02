@@ -41,6 +41,12 @@ import {
     handleComponent as handleInscricaoComponent
 } from './eventos/inscricoes.js';
 
+import {
+    registrarResultado,
+    consultarResultados,
+    corrigirResultado
+} from './eventos/resultados.js';
+
 const data = new SlashCommandBuilder()
     .setName('eventos')
     .setDescription('Gerenciamento de campeonatos PITLANE F1')
@@ -404,6 +410,113 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
+    )
+
+    // RESULTADOS
+    .addSubcommandGroup(group =>
+        group
+            .setName('resultado')
+            .setDescription('Gerenciar resultados das etapas')
+
+            .addSubcommand(command =>
+                command
+                    .setName('registrar')
+                    .setDescription('Registrar o resultado de um piloto')
+                    .addIntegerOption(option =>
+                        option
+                            .setName('etapa')
+                            .setDescription('ID da etapa')
+                            .setRequired(true)
+                    )
+                    .addUserOption(option =>
+                        option
+                            .setName('piloto')
+                            .setDescription('Piloto participante')
+                            .setRequired(true)
+                    )
+                    .addIntegerOption(option =>
+                        option
+                            .setName('posicao')
+                            .setDescription('Posição final do piloto')
+                            .setMinValue(1)
+                            .setRequired(true)
+                    )
+                    .addBooleanOption(option =>
+                        option
+                            .setName('presente')
+                            .setDescription('O piloto compareceu?')
+                            .setRequired(true)
+                    )
+                    .addBooleanOption(option =>
+                        option
+                            .setName('atrasado')
+                            .setDescription('O piloto chegou atrasado?')
+                            .setRequired(true)
+                    )
+                    .addStringOption(option =>
+                        option
+                            .setName('observacoes')
+                            .setDescription('Observações sobre o resultado')
+                            .setMaxLength(500)
+                            .setRequired(false)
+                    )
+            )
+
+            .addSubcommand(command =>
+                command
+                    .setName('consultar')
+                    .setDescription('Consultar os resultados de uma etapa')
+                    .addIntegerOption(option =>
+                        option
+                            .setName('etapa')
+                            .setDescription('ID da etapa')
+                            .setRequired(true)
+                    )
+            )
+
+            .addSubcommand(command =>
+                command
+                    .setName('corrigir')
+                    .setDescription('Corrigir o resultado de um piloto')
+                    .addIntegerOption(option =>
+                        option
+                            .setName('etapa')
+                            .setDescription('ID da etapa')
+                            .setRequired(true)
+                    )
+                    .addUserOption(option =>
+                        option
+                            .setName('piloto')
+                            .setDescription('Piloto participante')
+                            .setRequired(true)
+                    )
+                    .addIntegerOption(option =>
+                        option
+                            .setName('posicao')
+                            .setDescription('Nova posição final')
+                            .setMinValue(1)
+                            .setRequired(true)
+                    )
+                    .addBooleanOption(option =>
+                        option
+                            .setName('presente')
+                            .setDescription('O piloto compareceu?')
+                            .setRequired(true)
+                    )
+                    .addBooleanOption(option =>
+                        option
+                            .setName('atrasado')
+                            .setDescription('O piloto chegou atrasado?')
+                            .setRequired(true)
+                    )
+                    .addStringOption(option =>
+                        option
+                            .setName('observacoes')
+                            .setDescription('Novas observações (opcional)')
+                            .setMaxLength(500)
+                            .setRequired(false)
+                    )
+            )
     );
 
 const handlers = {
@@ -441,6 +554,12 @@ const handlers = {
     inscricao: {
         configurar: configurarInscricoes,
         publicar: publicarInscricoes
+    },
+
+    resultado: {
+        registrar: registrarResultado,
+        consultar: consultarResultados,
+        corrigir: corrigirResultado
     }
 };
 
@@ -455,7 +574,7 @@ async function execute(interaction, client) {
             content: '❌ Esse comando não foi encontrado.',
             ephemeral: true
         });
-    }
+        }
 
     return handler(interaction, client);
 }
