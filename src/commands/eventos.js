@@ -140,7 +140,7 @@ export default {
                 .addSubcommand((subcommand) =>
                     subcommand
                         .setName('remover')
-                        .setDescription('Remover um piloto.')
+                        .setDescription('Remover um piloto do campeonato.')
                         .addIntegerOption((option) =>
                             option
                                 .setName('campeonato')
@@ -214,6 +214,24 @@ export default {
                             option
                                 .setName('membro')
                                 .setDescription('Piloto que será vinculado.')
+                                .setRequired(true),
+                        ),
+                )
+                .addSubcommand((subcommand) =>
+                    subcommand
+                        .setName('desvincular')
+                        .setDescription('Remover um piloto de uma equipe.')
+                        .addIntegerOption((option) =>
+                            option
+                                .setName('campeonato')
+                                .setDescription('ID do campeonato.')
+                                .setRequired(true)
+                                .setMinValue(1),
+                        )
+                        .addUserOption((option) =>
+                            option
+                                .setName('membro')
+                                .setDescription('Piloto que será desvinculado.')
                                 .setRequired(true),
                         ),
                 ),
@@ -430,8 +448,8 @@ export default {
                     .setTimestamp();
 
                 return interaction.reply({ embeds: [embed] });
-                                             }
-                                          
+            }
+            
             if (group === 'piloto' && subcommand === 'remover') {
                 if (!hasDirectorRole(interaction)) {
                     return interaction.reply(createPermissionMessage());
@@ -682,7 +700,7 @@ export default {
                     }
 
                     return interaction.reply({
-                        content: `⚠️ **${driver.display_name}** já pertence à equipe **${currentTeam.name}**. Remova o vínculo atual antes de vinculá-lo a outra equipe.`,
+                        content: `⚠️ **${driver.display_name}** já pertence à equipe **${currentTeam.name}**. Desvincule-o antes de vinculá-lo a outra equipe.`,
                         ephemeral: true,
                     });
                 }
@@ -706,6 +724,101 @@ export default {
                 return interaction.reply({ embeds: [embed] });
             }
 
+            // DESVINCULAR PILOTO DA EQUIPE
+            if (group === 'equipe' && subcommand === 'desvincular') {
+                if (!hasDirectorRole(interaction)) {
+                    return interaction.reply(createPermissionMessage());
+                }
+
+                const championshipId = interaction.options.getInteger('campeonato');
+                const member = interaction.options.getUser('membro');
+
+                const championship = await getChampionship(
+                    championshipId,
+                    interaction.guildId,
+                );
+
+                if (!championship) {
+                    return interaction.reply({
+                        content: '❌ Campeonato não encontrado.',
+                        ephemeral: true,
+                    });
+                }
+
+                if (championship.championship_type !== 'team') {
+                    return interaction.reply({
+                        content: '⚠️ Esse campeonato não utiliza o formato por equipes.',
+                        ephemeral: true,
+                    });
+                }
+
+                if (championship.status !== 'active') {
+                    return interaction.reply({
+                        content: '⚠️ Campeonato encerrado.',
+                        ephemeral: true,
+                    });
+                }
+
+                const driverResult = await query(
+                    `SELECT id, display_name
+                     FROM championship_drivers
+                     WHERE championship_id = $1
+                       AND guild_id = $2
+                       AND user_id = $3`,
+                    [championshipId, interaction.guildId, member.id],
+                );
+
+                if (!driverResult.rows.length) {
+                    return interaction.reply({
+                        content: '❌ Esse membro não está inscrito nesse campeonato.',
+                        ephemeral: true,
+                    });
+                }
+
+                const driver = driverResult.rows[0];
+
+                const teamResult = await query(
+                    `SELECT t.id, t.name
+                     FROM championship_team_drivers td
+                     INNER JOIN championship_teams t ON t.id = td.team_id
+                     WHERE td.driver_id = $1
+                       AND t.championship_id = $2`,
+                    [driver.id, championshipId],
+                );
+
+                if (!teamResult.rows.length) {
+                    return interaction.reply({
+                        content: `⚠️ **${driver.display_name}** não está vinculado a nenhuma equipe desse campeonato.`,
+                        ephemeral: true,
+                    });
+                }
+
+                const team = teamResult.rows[0];
+
+                await query(
+                    `DELETE FROM championship_team_drivers
+                     WHERE driver_id = $1 AND team_id = $2`,
+                    [driver.id, team.id],
+                );
+
+                const embed = new EmbedBuilder()
+                    .setColor(0xE10600)
+                    .setTitle('✅ Piloto desvinculado!')
+                    .setDescription(
+                        `**${driver.display_name}** foi removido da equipe **${team.name}**.`,
+                    )
+                    .addFields({
+                        name: 'Campeonato',
+                        value: championship.name,
+                    })
+                    .setFooter({
+                        text: 'O piloto continua inscrito no campeonato.',
+                    })
+                    .setTimestamp();
+
+                return interaction.reply({ embeds: [embed] });
+            }
+
         } catch (error) {
             console.error('[PITLANE F1] Erro no comando eventos:', error);
 
@@ -722,4 +835,5 @@ export default {
         }
     },
 };
-                    
+                                                           
+ 
