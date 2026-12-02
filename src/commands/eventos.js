@@ -5,6 +5,11 @@ import {
 } from 'discord.js';
 
 import {
+    configurarPontuacao,
+    consultarPontuacao
+} from './eventos/pontuacao.js';
+
+import {
     criarTemporada,
     removerTemporada
 } from './eventos/temporadas.js';
@@ -516,6 +521,50 @@ const data = new SlashCommandBuilder()
                             .setMaxLength(500)
                             .setRequired(false)
                     )
+                               // PONTUAÇÃO
+    .addSubcommandGroup(group =>
+        group
+            .setName('pontuacao')
+            .setDescription('Gerenciar a pontuação dos campeonatos')
+
+            .addSubcommand(command =>
+                command
+                    .setName('configurar')
+                    .setDescription('Definir os pontos de uma posição')
+                    .addIntegerOption(option =>
+                        option
+                            .setName('campeonato')
+                            .setDescription('ID do campeonato')
+                            .setMinValue(1)
+                            .setRequired(true)
+                    )
+                    .addIntegerOption(option =>
+                        option
+                            .setName('posicao')
+                            .setDescription('Posição do piloto')
+                            .setMinValue(1)
+                            .setRequired(true)
+                    )
+                    .addNumberOption(option =>
+                        option
+                            .setName('pontos')
+                            .setDescription('Quantidade de pontos')
+                            .setMinValue(0)
+                            .setRequired(true)
+                    )
+            )
+
+            .addSubcommand(command =>
+                command
+                    .setName('consultar')
+                    .setDescription('Consultar a tabela de pontuação')
+                    .addIntegerOption(option =>
+                        option
+                            .setName('campeonato')
+                            .setDescription('ID do campeonato')
+                            .setMinValue(1)
+                            .setRequired(true)
+                    )
             )
     );
 
@@ -529,6 +578,11 @@ const handlers = {
         criar: criarCampeonato,
         listar: listarCampeonatos,
         remover: removerCampeonato
+    },
+
+        pontuacao: {
+        configurar: configurarPontuacao,
+        consultar: consultarPontuacao
     },
 
     piloto: {
@@ -561,6 +615,8 @@ const handlers = {
         consultar: consultarResultados,
         corrigir: corrigirResultado
     }
+
+    
 };
 
 async function execute(interaction, client) {
