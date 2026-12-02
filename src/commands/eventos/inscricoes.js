@@ -1,4 +1,3 @@
-
 import {
     ActionRowBuilder,
     ButtonBuilder,
@@ -6,7 +5,6 @@ import {
     ChannelType,
     EmbedBuilder,
     ModalBuilder,
-    SlashCommandBuilder,
     StringSelectMenuBuilder,
     TextInputBuilder,
     TextInputStyle
@@ -16,17 +14,6 @@ import { pool } from '../../database/database.js';
 import { requireManager } from './auxiliares.js';
 
 // CONFIGURAR CANAL DE SOLICITAÇÕES
-export const inscricaoConfigurarData = new SlashCommandBuilder()
-    .setName('configurar')
-    .setDescription('Configurar o canal de solicitações')
-    .addChannelOption(option =>
-        option
-            .setName('canal')
-            .setDescription('Canal que receberá as solicitações')
-            .addChannelTypes(ChannelType.GuildText)
-            .setRequired(true)
-    );
-
 export async function configurarInscricoes(interaction) {
     if (!(await requireManager(interaction))) return;
 
@@ -52,18 +39,7 @@ export async function configurarInscricoes(interaction) {
     });
 }
 
-// PUBLICAR MENSAGEM NO CANAL PROGRAMAÇÃO
-export const inscricaoPublicarData = new SlashCommandBuilder()
-    .setName('publicar')
-    .setDescription('Publicar o painel de inscrições')
-    .addChannelOption(option =>
-        option
-            .setName('canal')
-            .setDescription('Canal Programação')
-            .addChannelTypes(ChannelType.GuildText)
-            .setRequired(true)
-    );
-
+// PUBLICAR PAINEL DE INSCRIÇÕES
 export async function publicarInscricoes(interaction) {
     if (!(await requireManager(interaction))) return;
 
@@ -96,21 +72,26 @@ export async function publicarInscricoes(interaction) {
         components: [row]
     });
 
-    await pool.query(
-        `INSERT INTO championship_registration_config (
-            guild_id,
-            program_channel_id,
-            message_id,
-            updated_at
-        )
-        VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
-        ON CONFLICT (guild_id)
-        DO UPDATE SET
-            program_channel_id = EXCLUDED.program_channel_id,
-            message_id = EXCLUDED.message_id,
-            updated_at = CURRENT_TIMESTAMP`,
-        [interaction.guildId, channel.id, message.id]
-    );
+    try {
+        await pool.query(
+            `INSERT INTO championship_registration_config (
+                guild_id,
+                program_channel_id,
+                message_id,
+                updated_at
+            )
+            VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+            ON CONFLICT (guild_id)
+            DO UPDATE SET
+                program_channel_id = EXCLUDED.program_channel_id,
+                message_id = EXCLUDED.message_id,
+                updated_at = CURRENT_TIMESTAMP`,
+            [interaction.guildId, channel.id, message.id]
+        );
+    } catch (error) {
+        await message.delete().catch(() => {});
+        throw error;
+    }
 
     return interaction.reply({
         content: `✅ Painel de inscrições publicado em ${channel}.`,
@@ -118,11 +99,11 @@ export async function publicarInscricoes(interaction) {
     });
 }
 
-// COMPONENTES: BOTÃO, MENU E FORMULÁRIO
+// COMPONENTES
 export async function handleComponent(interaction) {
     const customId = interaction.customId;
 
-    // BOTÃO PARA ABRIR A SELEÇÃO DE CAMPEONATO
+    // BOTÃO: ABRIR SELEÇÃO DE CAMPEONATO
     if (customId === 'eventos:inscricao:abrir') {
         const result = await pool.query(
             `SELECT id, name
@@ -161,7 +142,7 @@ export async function handleComponent(interaction) {
         });
     }
 
-    // ESCOLHA DO CAMPEONATO E ABERTURA DO FORMULÁRIO
+    // MENU: ESCOLHER CAMPEONATO
     if (customId === 'eventos:inscricao:campeonato') {
         const championshipId = interaction.values[0];
 
@@ -183,6 +164,46 @@ export async function handleComponent(interaction) {
             });
         }
 
+        // VERIFICAR SE JÁ ESTÁ INSCRITO
+        const registered = await pool.query(
+            `SELECT cd.id
+             FROM championship_drivers cd
+             WHERE cd.championship_id = $1
+               AND cd.user_id = $2`,
+            [championshipId, interaction.user.id]
+        );
+
+        if (registered.rows.length > 0) {
+            return interaction.reply({
+                content: '❌ Você já está inscrito nesse campeonato.',
+                ephemeral: true
+            });
+        }
+
+        // VERIFICAR SOLICITAÇÃO PENDENTE
+        const pending = await pool.query(
+            `SELECT id
+             FROM championship_registration_requests
+             WHERE guild_id = $1
+               AND championship_id = $2
+               AND user_id = $3
+               AND status = 'pending'
+             LIMIT 1`,
+            [
+                interaction.guildId,
+                championshipId,
+                interaction.user.id
+            ]
+        );
+
+        if (pending.rows.length > 0) {
+            return interaction.reply({
+                content: '⚠️ Você já possui uma solicitação pendente para esse campeonato.',
+                ephemeral: true
+            });
+        }
+
+        // ABRIR FORMULÁRIO
         const modal = new ModalBuilder()
             .setCustomId(`eventos:inscricao:form:${championship.id}`)
             .setTitle('Solicitação de inscrição');
@@ -260,6 +281,46 @@ export async function handleComponent(interaction) {
             });
         }
 
+        // VERIFICAR SE JÁ ESTÁ INSCRITO
+        const registered = await pool.query(
+            `SELECT id
+             FROM championship_drivers
+             WHERE championship_id = $1
+               AND user_id = $2`,
+            [championshipId, interaction.user.id]
+        );
+
+        if (registered.rows.length > 0) {
+            return interaction.reply({
+                content: '❌ Você já está inscrito nesse campeonato.',
+                ephemeral: true
+            });
+        }
+
+        // VERIFICAR SOLICITAÇÃO PENDENTE
+        const pending = await pool.query(
+            `SELECT id
+             FROM championship_registration_requests
+             WHERE guild_id = $1
+               AND championship_id = $2
+               AND user_id = $3
+               AND status = 'pending'
+             LIMIT 1`,
+            [
+                interaction.guildId,
+                championshipId,
+                interaction.user.id
+            ]
+        );
+
+        if (pending.rows.length > 0) {
+            return interaction.reply({
+                content: '⚠️ Você já possui uma solicitação pendente para esse campeonato.',
+                ephemeral: true
+            });
+        }
+
+        // BUSCAR CANAL DE SOLICITAÇÕES
         const configResult = await pool.query(
             `SELECT requests_channel_id
              FROM championship_registration_config
@@ -280,19 +341,38 @@ export async function handleComponent(interaction) {
             .fetch(requestsChannelId)
             .catch(() => null);
 
-        if (!requestsChannel || requestsChannel.type !== ChannelType.GuildText) {
+        if (
+            !requestsChannel ||
+            requestsChannel.type !== ChannelType.GuildText
+        ) {
             return interaction.reply({
                 content: '❌ O canal de solicitações configurado não está disponível.',
                 ephemeral: true
             });
         }
 
-        const discordNick = interaction.fields.getTextInputValue('discord_nick').trim();
-        const platform = interaction.fields.getTextInputValue('platform').trim();
-        const gameNick = interaction.fields.getTextInputValue('game_nick').trim();
-        const availability = interaction.fields.getTextInputValue('availability').trim();
-        const observations = interaction.fields.getTextInputValue('observations')?.trim() || null;
+        // LER CAMPOS DO FORMULÁRIO
+        const discordNick = interaction.fields
+            .getTextInputValue('discord_nick')
+            .trim();
 
+        const platform = interaction.fields
+            .getTextInputValue('platform')
+            .trim();
+
+        const gameNick = interaction.fields
+            .getTextInputValue('game_nick')
+            .trim();
+
+        const availability = interaction.fields
+            .getTextInputValue('availability')
+            .trim();
+
+        const observations = interaction.fields
+            .getTextInputValue('observations')
+            .trim() || null;
+
+        // CRIAR SOLICITAÇÃO
         const saved = await pool.query(
             `INSERT INTO championship_registration_requests (
                 guild_id,
@@ -320,28 +400,29 @@ export async function handleComponent(interaction) {
 
         const requestId = saved.rows[0].id;
 
+        // CRIAR EMBED DA SOLICITAÇÃO
         const embed = new EmbedBuilder()
             .setColor(0xF1C40F)
             .setTitle(`📨 Solicitação de inscrição #${requestId}`)
             .addFields(
                 {
                     name: 'Campeonato',
-                    value: championship.name,
+                    value: championship.name.slice(0, 1024),
                     inline: false
                 },
                 {
                     name: 'Discord',
-                    value: discordNick,
+                    value: discordNick.slice(0, 1024),
                     inline: true
                 },
                 {
                     name: 'Plataforma',
-                    value: platform,
+                    value: platform.slice(0, 1024),
                     inline: true
                 },
                 {
                     name: 'Nick do jogo',
-                    value: gameNick,
+                    value: gameNick.slice(0, 1024),
                     inline: true
                 },
                 {
@@ -370,13 +451,42 @@ export async function handleComponent(interaction) {
             })
             .setTimestamp();
 
-        await requestsChannel.send({
-            embeds: [embed]
-        });
+        let message;
+
+        try {
+            message = await requestsChannel.send({
+                embeds: [embed]
+            });
+
+            await pool.query(
+                `UPDATE championship_registration_requests
+                 SET review_message_id = $1
+                 WHERE id = $2
+                   AND guild_id = $3`,
+                [
+                    message.id,
+                    requestId,
+                    interaction.guildId
+                ]
+            );
+        } catch (error) {
+            if (message) {
+                await message.delete().catch(() => {});
+            }
+
+            await pool.query(
+                `DELETE FROM championship_registration_requests
+                 WHERE id = $1
+                   AND guild_id = $2`,
+                [requestId, interaction.guildId]
+            );
+
+            throw error;
+        }
 
         return interaction.reply({
             content: `✅ Sua solicitação #${requestId} foi enviada para análise da Direção de Eventos.`,
             ephemeral: true
         });
     }
-}
+            }
