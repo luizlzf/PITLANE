@@ -15,6 +15,12 @@ import {
 } from './eventos/temporadas.js';
 
 import {
+    consultarRanking,
+    consultarRankingPilotos,
+    consultarRankingEquipes
+} from './eventos/ranking.js';
+
+import {
     criarCampeonato,
     listarCampeonatos,
     removerCampeonato
@@ -566,6 +572,46 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
+                        .addSubcommandGroup(group =>
+    group
+        .setName('ranking')
+        .setDescription('Consultar classificações dos campeonatos')
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('consultar')
+                .setDescription('Consultar classificação completa')
+                .addIntegerOption(option =>
+                    option
+                        .setName('campeonato')
+                        .setDescription('ID do campeonato')
+                        .setRequired(true)
+                        .setMinValue(1)
+                )
+        )
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('pilotos')
+                .setDescription('Consultar classificação dos pilotos')
+                .addIntegerOption(option =>
+                    option
+                        .setName('campeonato')
+                        .setDescription('ID do campeonato')
+                        .setRequired(true)
+                        .setMinValue(1)
+                )
+        )
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('equipes')
+                .setDescription('Consultar classificação das equipes')
+                .addIntegerOption(option =>
+                    option
+                        .setName('campeonato')
+                        .setDescription('ID do campeonato')
+                        .setRequired(true)
+                        .setMinValue(1)
+                )
+        )
     );
 
 const handlers = {
@@ -580,9 +626,15 @@ const handlers = {
         remover: removerCampeonato
     },
 
-        pontuacao: {
+    pontuacao: {
         configurar: configurarPontuacao,
         consultar: consultarPontuacao
+    },
+
+    ranking: {
+        consultar: consultarRanking,
+        pilotos: consultarRankingPilotos,
+        equipes: consultarRankingEquipes
     },
 
     piloto: {
