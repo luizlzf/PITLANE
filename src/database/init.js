@@ -1,3 +1,4 @@
+
 import { query } from './database.js';
 
 export async function initDatabase() {
@@ -229,6 +230,28 @@ export async function initDatabase() {
     await query(`
         CREATE INDEX IF NOT EXISTS idx_championship_requests_user
         ON championship_registration_requests (guild_id, user_id);
+    `);
+
+    // Registro oficial dos campeões
+    await query(`
+        CREATE TABLE IF NOT EXISTS championship_champions (
+            id BIGSERIAL PRIMARY KEY,
+            championship_id BIGINT NOT NULL UNIQUE
+                REFERENCES championships(id) ON DELETE CASCADE,
+            championship_name VARCHAR(100) NOT NULL,
+            season_name VARCHAR(100) NOT NULL,
+            season_year INTEGER NOT NULL,
+            championship_type VARCHAR(10) NOT NULL
+                CHECK (championship_type IN ('solo', 'team')),
+            champion_user_id VARCHAR(20),
+            champion_team_id BIGINT
+                REFERENCES championship_teams(id) ON DELETE SET NULL,
+            winner_name VARCHAR(100) NOT NULL,
+            total_points NUMERIC(8,2) NOT NULL,
+            victories INTEGER NOT NULL DEFAULT 0,
+            declared_by VARCHAR(20) NOT NULL,
+            declared_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
     `);
 
     console.log('[PITLANE F1] Banco de dados preparado.');
