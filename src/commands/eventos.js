@@ -67,11 +67,28 @@ function parseScheduledDate(value) {
     return date;
 }
 
+// Exclui o evento oficial do Discord, se existir.
+async function deleteDiscordEvent(guild, eventId) {
+    if (!eventId) return;
+
+    try {
+        const event = await guild.scheduledEvents.fetch(eventId);
+
+        if (event) {
+            await event.delete();
+        }
+    } catch (error) {
+        if (error.code === 10070) return;
+        throw error;
+    }
+}
+
 export default {
     data: new SlashCommandBuilder()
         .setName('eventos')
         .setDescription('Gerenciamento de eventos e campeonatos')
 
+        // TEMPORADA
         .addSubcommandGroup(group =>
             group
                 .setName('temporada')
@@ -94,8 +111,21 @@ export default {
                                 .setRequired(true)
                         )
                 )
+
+                .addSubcommand(command =>
+                    command
+                        .setName('remover')
+                        .setDescription('Remover uma temporada e seus dados')
+                        .addIntegerOption(option =>
+                            option
+                                .setName('temporada')
+                                .setDescription('ID da temporada')
+                                .setRequired(true)
+                        )
+                )
         )
 
+        // CAMPEONATO
         .addSubcommandGroup(group =>
             group
                 .setName('campeonato')
@@ -134,8 +164,22 @@ export default {
                         .setName('listar')
                         .setDescription('Listar campeonatos')
                 )
+
+                .addSubcommand(command =>
+                    command
+                        .setName('remover')
+                        .setDescription('Remover um campeonato e seus dados')
+                        .addIntegerOption(option =>
+                            option
+                                .setName('campeonato')
+                                .setDescription('ID do campeonato')
+                                .setRequired(true)
+                        )
+                )
         )
-            .addSubcommandGroup(group =>
+        
+        // PILOTO
+        .addSubcommandGroup(group =>
             group
                 .setName('piloto')
                 .setDescription('Gerenciar pilotos')
@@ -189,6 +233,7 @@ export default {
                 )
         )
 
+        // EQUIPE
         .addSubcommandGroup(group =>
             group
                 .setName('equipe')
@@ -265,8 +310,28 @@ export default {
                                 .setRequired(true)
                         )
                 )
+
+                .addSubcommand(command =>
+                    command
+                        .setName('remover')
+                        .setDescription('Remover uma equipe')
+                        .addIntegerOption(option =>
+                            option
+                                .setName('campeonato')
+                                .setDescription('ID do campeonato')
+                                .setRequired(true)
+                        )
+                        .addIntegerOption(option =>
+                            option
+                                .setName('equipe')
+                                .setDescription('ID da equipe')
+                                .setRequired(true)
+                        )
+                )
         )
-            .addSubcommandGroup(group =>
+                               
+        // ETAPA
+        .addSubcommandGroup(group =>
             group
                 .setName('etapa')
                 .setDescription('Gerenciar etapas dos campeonatos')
@@ -318,6 +383,24 @@ export default {
                                 .setRequired(true)
                         )
                 )
+
+                .addSubcommand(command =>
+                    command
+                        .setName('remover')
+                        .setDescription('Remover uma etapa')
+                        .addIntegerOption(option =>
+                            option
+                                .setName('campeonato')
+                                .setDescription('ID do campeonato')
+                                .setRequired(true)
+                        )
+                        .addIntegerOption(option =>
+                            option
+                                .setName('etapa')
+                                .setDescription('ID da etapa')
+                                .setRequired(true)
+                        )
+                )
         ),
 
     async execute(interaction) {
@@ -325,6 +408,364 @@ export default {
         const subcommand = interaction.options.getSubcommand();
 
         try {
+            // REMOVER TEMPORADA
+            if (group === 'temporada' && subcommand === 'remover') {
+                if (!(await requireManager(interaction))) return;
+
+                const seasonId = interaction.options.getInteger('temporada');
+                const client = await pool.connect();
+
+                try {
+                    await client.query('BEGIN');
+
+                    const season = await client.query(
+                        `SELECT id, name, year
+                         FROM championship_seasons
+                         WHERE id = $1 AND guild_id = $2`,
+                        [seasonId, interaction.guildId]
+                    );
+
+                    if (!season.rows.length) {
+                        await client.query('ROLLBACK');
+
+                        return interaction.reply({
+                            content: 'Temporada não encontrada.',
+                            ephemeral: true
+                        });
+                    }
+
+                    const championships = await client.query(
+                        `SELECT id
+                         FROM championships
+                         WHERE season_id = $1 AND guild_id = $2`,
+                        [seasonId, interaction.guildId]
+                    );
+
+                    const ids = championships.rows.map(row => row.id);
+
+                    if (ids.length) {
+                        const rounds = await client.query(
+                            `SELECT id, discord_event_id
+                             FROM championship_rounds
+                             WHERE championship_id = ANY($1)`,
+                            [ids]
+                        );
+
+                        for (const round of rounds.rows) {
+                            await deleteDiscordEvent(
+                                interaction.guild,
+                                round.discord_event_id
+                            );
+                        }
+
+                        await client.query(
+                            `DELETE FROM championship_results
+                             WHERE round_id IN (
+                                SELECT id
+                                FROM championship_rounds
+                                WHERE championship_id = ANY($1)
+                             )`,
+                            [ids]
+                        );
+
+                        await client.query(
+                            `DELETE FROM championship_team_drivers
+                             WHERE team_id IN (
+                                SELECT id
+                                FROM championship_teams
+                                WHERE championship_id = ANY($1)
+                             )`,
+                            [ids]
+                        );
+
+                        await client.query(
+                            `DELETE FROM championship_teams
+                             WHERE championship_id = ANY($1)`,
+                            [ids]
+                        );
+
+                        await client.query(
+                            `DELETE FROM championship_drivers
+                             WHERE championship_id = ANY($1)`,
+                            [ids]
+                        );
+
+                        await client.query(
+                            `DELETE FROM championship_points
+                             WHERE championship_id = ANY($1)`,
+                            [ids]
+                        );
+
+                        await client.query(
+                            `DELETE FROM championship_rounds
+                             WHERE championship_id = ANY($1)`,
+                            [ids]
+                        );
+
+                        await client.query(
+                            `DELETE FROM championships
+                             WHERE id = ANY($1)`,
+                            [ids]
+                        );
+                    }
+
+                    await client.query(
+                        `DELETE FROM championship_seasons
+                         WHERE id = $1 AND guild_id = $2`,
+                        [seasonId, interaction.guildId]
+                    );
+
+                    await client.query('COMMIT');
+
+                    return interaction.reply({
+                        content:
+                            `Temporada **${season.rows[0].name} (${season.rows[0].year})** ` +
+                            `e seus campeonatos foram removidos.`
+                    });
+                } catch (error) {
+                    await client.query('ROLLBACK');
+                    throw error;
+                } finally {
+                    client.release();
+                }
+                            }
+                                        
+           
+            // REMOVER CAMPEONATO
+            if (group === 'campeonato' && subcommand === 'remover') {
+                if (!(await requireManager(interaction))) return;
+
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
+
+                const client = await pool.connect();
+
+                try {
+                    await client.query('BEGIN');
+
+                    const championship = await client.query(
+                        `SELECT id, name
+                         FROM championships
+                         WHERE id = $1 AND guild_id = $2`,
+                        [championshipId, interaction.guildId]
+                    );
+
+                    if (!championship.rows.length) {
+                        await client.query('ROLLBACK');
+
+                        return interaction.reply({
+                            content: 'Campeonato não encontrado.',
+                            ephemeral: true
+                        });
+                    }
+
+                    const rounds = await client.query(
+                        `SELECT id, discord_event_id
+                         FROM championship_rounds
+                         WHERE championship_id = $1`,
+                        [championshipId]
+                    );
+
+                    for (const round of rounds.rows) {
+                        await deleteDiscordEvent(
+                            interaction.guild,
+                            round.discord_event_id
+                        );
+                    }
+
+                    await client.query(
+                        `DELETE FROM championship_results
+                         WHERE round_id IN (
+                            SELECT id
+                            FROM championship_rounds
+                            WHERE championship_id = $1
+                         )`,
+                        [championshipId]
+                    );
+
+                    await client.query(
+                        `DELETE FROM championship_team_drivers
+                         WHERE team_id IN (
+                            SELECT id
+                            FROM championship_teams
+                            WHERE championship_id = $1
+                         )`,
+                        [championshipId]
+                    );
+
+                    await client.query(
+                        `DELETE FROM championship_teams
+                         WHERE championship_id = $1`,
+                        [championshipId]
+                    );
+
+                    await client.query(
+                        `DELETE FROM championship_drivers
+                         WHERE championship_id = $1`,
+                        [championshipId]
+                    );
+
+                    await client.query(
+                        `DELETE FROM championship_points
+                         WHERE championship_id = $1`,
+                        [championshipId]
+                    );
+
+                    await client.query(
+                        `DELETE FROM championship_rounds
+                         WHERE championship_id = $1`,
+                        [championshipId]
+                    );
+
+                    await client.query(
+                        `DELETE FROM championships
+                         WHERE id = $1 AND guild_id = $2`,
+                        [championshipId, interaction.guildId]
+                    );
+
+                    await client.query('COMMIT');
+
+                    return interaction.reply({
+                        content:
+                            `Campeonato **${championship.rows[0].name}** ` +
+                            `removido com seus dados e eventos agendados.`
+                    });
+                } catch (error) {
+                    await client.query('ROLLBACK');
+                    throw error;
+                } finally {
+                    client.release();
+                }
+            }
+
+            // REMOVER EQUIPE
+            if (group === 'equipe' && subcommand === 'remover') {
+                if (!(await requireManager(interaction))) return;
+
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
+
+                const teamId = interaction.options.getInteger('equipe');
+
+                const team = await pool.query(
+                    `SELECT t.id, t.name
+                     FROM championship_teams t
+                     JOIN championships c ON c.id = t.championship_id
+                     WHERE t.id = $1
+                     AND t.championship_id = $2
+                     AND c.guild_id = $3`,
+                    [teamId, championshipId, interaction.guildId]
+                );
+
+                if (!team.rows.length) {
+                    return interaction.reply({
+                        content: 'Equipe não encontrada nesse campeonato.',
+                        ephemeral: true
+                    });
+                }
+
+                const client = await pool.connect();
+
+                try {
+                    await client.query('BEGIN');
+
+                    await client.query(
+                        `UPDATE championship_results
+                         SET team_id = NULL
+                         WHERE team_id = $1`,
+                        [teamId]
+                    );
+
+                    await client.query(
+                        `DELETE FROM championship_team_drivers
+                         WHERE team_id = $1`,
+                        [teamId]
+                    );
+
+                    await client.query(
+                        `DELETE FROM championship_teams
+                         WHERE id = $1`,
+                        [teamId]
+                    );
+
+                    await client.query('COMMIT');
+
+                    return interaction.reply({
+                        content:
+                            `Equipe **${team.rows[0].name}** removida. ` +
+                            `Os pilotos continuam inscritos no campeonato.`
+                    });
+                } catch (error) {
+                    await client.query('ROLLBACK');
+                    throw error;
+                } finally {
+                    client.release();
+                }
+            }
+            
+            // REMOVER ETAPA
+            if (group === 'etapa' && subcommand === 'remover') {
+                if (!(await requireManager(interaction))) return;
+
+                const championshipId =
+                    interaction.options.getInteger('campeonato');
+
+                const roundId = interaction.options.getInteger('etapa');
+
+                const round = await pool.query(
+                    `SELECT r.id, r.name, r.discord_event_id
+                     FROM championship_rounds r
+                     JOIN championships c ON c.id = r.championship_id
+                     WHERE r.id = $1
+                     AND r.championship_id = $2
+                     AND c.guild_id = $3`,
+                    [roundId, championshipId, interaction.guildId]
+                );
+
+                if (!round.rows.length) {
+                    return interaction.reply({
+                        content: 'Etapa não encontrada nesse campeonato.',
+                        ephemeral: true
+                    });
+                }
+
+                await deleteDiscordEvent(
+                    interaction.guild,
+                    round.rows[0].discord_event_id
+                );
+
+                const client = await pool.connect();
+
+                try {
+                    await client.query('BEGIN');
+
+                    await client.query(
+                        `DELETE FROM championship_results
+                         WHERE round_id = $1`,
+                        [roundId]
+                    );
+
+                    await client.query(
+                        `DELETE FROM championship_rounds
+                         WHERE id = $1`,
+                        [roundId]
+                    );
+
+                    await client.query('COMMIT');
+
+                    return interaction.reply({
+                        content:
+                            `Etapa **${round.rows[0].name}** ` +
+                            `e seus resultados foram removidos.`
+                    });
+                } catch (error) {
+                    await client.query('ROLLBACK');
+                    throw error;
+                } finally {
+                    client.release();
+                }
+            }
+
             // CRIAR TEMPORADA
             if (group === 'temporada' && subcommand === 'criar') {
                 if (!(await requireManager(interaction))) return;
@@ -351,7 +792,7 @@ export default {
                         `ID: **${result.rows[0].id}**`
                 });
             }
-
+            
             // CRIAR CAMPEONATO
             if (group === 'campeonato' && subcommand === 'criar') {
                 if (!(await requireManager(interaction))) return;
@@ -463,7 +904,7 @@ export default {
                         `🏎️ ${user} foi inscrito no campeonato **${championship.name}**.`
                 });
             }
-
+            
             // LISTAR PILOTOS
             if (group === 'piloto' && subcommand === 'listar') {
                 const championshipId =
@@ -561,8 +1002,9 @@ export default {
                 return interaction.reply({
                     content: `Piloto ${user} removido do campeonato.`
                 });
-        }
-                        // CRIAR EQUIPE
+            }
+
+            // CRIAR EQUIPE
             if (group === 'equipe' && subcommand === 'criar') {
                 if (!(await requireManager(interaction))) return;
 
@@ -612,7 +1054,7 @@ export default {
                         `ID: **${result.rows[0].id}**`
                 });
             }
-
+            
             // LISTAR EQUIPES
             if (group === 'equipe' && subcommand === 'listar') {
                 const championshipId =
@@ -855,13 +1297,11 @@ export default {
                     });
                 }
 
-                // Garante a coluna que guarda o ID do evento do Discord.
                 await pool.query(`
                     ALTER TABLE championship_rounds
                     ADD COLUMN IF NOT EXISTS discord_event_id TEXT
                 `);
 
-                // Registra a etapa no banco.
                 const result = await pool.query(
                     `INSERT INTO championship_rounds
                      (championship_id, round_number, name, description,
@@ -880,7 +1320,6 @@ export default {
 
                 const roundId = result.rows[0].id;
 
-                // Título oficial no Discord.
                 const eventName =
                     `Campeonato (#${championshipId}) | Etapa (#${roundId})`;
 
@@ -912,7 +1351,6 @@ export default {
                             }
                         });
 
-                    // Guarda o ID do evento oficial para futuras alterações.
                     await pool.query(
                         `UPDATE championship_rounds
                          SET discord_event_id = $1
@@ -1021,3 +1459,4 @@ export default {
         }
     }
 };
+                        
