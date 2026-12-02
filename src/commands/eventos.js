@@ -1,5 +1,8 @@
 
-import { SlashCommandBuilder } from 'discord.js';
+import {
+    ChannelType,
+    SlashCommandBuilder
+} from 'discord.js';
 
 import {
     criarTemporada,
@@ -32,15 +35,22 @@ import {
     removerEtapa
 } from './eventos/etapas.js';
 
+import {
+    configurarInscricoes,
+    publicarInscricoes,
+    handleComponent as handleInscricaoComponent
+} from './eventos/inscricoes.js';
+
 const data = new SlashCommandBuilder()
     .setName('eventos')
-    .setDescription('Gerenciamento de campeonatos e etapas PITLANE F1')
+    .setDescription('Gerenciamento de campeonatos PITLANE F1')
 
     // TEMPORADAS
     .addSubcommandGroup(group =>
         group
             .setName('temporada')
             .setDescription('Gerenciar temporadas')
+
             .addSubcommand(command =>
                 command
                     .setName('criar')
@@ -58,6 +68,7 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('remover')
@@ -76,6 +87,7 @@ const data = new SlashCommandBuilder()
         group
             .setName('campeonato')
             .setDescription('Gerenciar campeonatos')
+
             .addSubcommand(command =>
                 command
                     .setName('criar')
@@ -103,6 +115,7 @@ const data = new SlashCommandBuilder()
                             )
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('listar')
@@ -114,6 +127,7 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('remover')
@@ -132,6 +146,7 @@ const data = new SlashCommandBuilder()
         group
             .setName('piloto')
             .setDescription('Gerenciar pilotos')
+
             .addSubcommand(command =>
                 command
                     .setName('inscrever')
@@ -145,16 +160,17 @@ const data = new SlashCommandBuilder()
                     .addUserOption(option =>
                         option
                             .setName('membro')
-                            .setDescription('Piloto')
+                            .setDescription('Membro do Discord')
                             .setRequired(true)
                     )
                     .addStringOption(option =>
                         option
                             .setName('nome')
-                            .setDescription('Nick do piloto no campeonato')
+                            .setDescription('Nome do piloto')
                             .setRequired(false)
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('listar')
@@ -166,6 +182,7 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('remover')
@@ -179,7 +196,7 @@ const data = new SlashCommandBuilder()
                     .addUserOption(option =>
                         option
                             .setName('membro')
-                            .setDescription('Piloto')
+                            .setDescription('Membro do Discord')
                             .setRequired(true)
                     )
             )
@@ -190,6 +207,7 @@ const data = new SlashCommandBuilder()
         group
             .setName('equipe')
             .setDescription('Gerenciar equipes')
+
             .addSubcommand(command =>
                 command
                     .setName('criar')
@@ -207,6 +225,7 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('listar')
@@ -218,6 +237,7 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('vincular')
@@ -237,10 +257,11 @@ const data = new SlashCommandBuilder()
                     .addUserOption(option =>
                         option
                             .setName('membro')
-                            .setDescription('Piloto')
+                            .setDescription('Piloto do Discord')
                             .setRequired(true)
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('desvincular')
@@ -254,10 +275,11 @@ const data = new SlashCommandBuilder()
                     .addUserOption(option =>
                         option
                             .setName('membro')
-                            .setDescription('Piloto')
+                            .setDescription('Piloto do Discord')
                             .setRequired(true)
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('remover')
@@ -282,6 +304,7 @@ const data = new SlashCommandBuilder()
         group
             .setName('etapa')
             .setDescription('Gerenciar etapas')
+
             .addSubcommand(command =>
                 command
                     .setName('criar')
@@ -308,7 +331,7 @@ const data = new SlashCommandBuilder()
                     .addStringOption(option =>
                         option
                             .setName('data')
-                            .setDescription('Data: DD/MM/AAAA HH:MM')
+                            .setDescription('Data no formato DD/MM/AAAA HH:MM')
                             .setRequired(true)
                     )
                     .addStringOption(option =>
@@ -318,6 +341,7 @@ const data = new SlashCommandBuilder()
                             .setRequired(false)
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('listar')
@@ -329,6 +353,7 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
+
             .addSubcommand(command =>
                 command
                     .setName('remover')
@@ -346,40 +371,82 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
+    )
+
+    // INSCRIÇÕES
+    .addSubcommandGroup(group =>
+        group
+            .setName('inscricao')
+            .setDescription('Configurar solicitações de inscrição')
+
+            .addSubcommand(command =>
+                command
+                    .setName('configurar')
+                    .setDescription('Definir o canal que receberá as solicitações')
+                    .addChannelOption(option =>
+                        option
+                            .setName('canal')
+                            .setDescription('Canal exclusivo de solicitações')
+                            .addChannelTypes(ChannelType.GuildText)
+                            .setRequired(true)
+                    )
+            )
+
+            .addSubcommand(command =>
+                command
+                    .setName('publicar')
+                    .setDescription('Publicar o painel de inscrição')
+                    .addChannelOption(option =>
+                        option
+                            .setName('canal')
+                            .setDescription('Canal Programação')
+                            .addChannelTypes(ChannelType.GuildText)
+                            .setRequired(true)
+                    )
+            )
     );
 
-async function execute(interaction) {
+const handlers = {
+    temporada: {
+        criar: criarTemporada,
+        remover: removerTemporada
+    },
+
+    campeonato: {
+        criar: criarCampeonato,
+        listar: listarCampeonatos,
+        remover: removerCampeonato
+    },
+
+    piloto: {
+        inscrever: inscreverPiloto,
+        listar: listarPilotos,
+        remover: removerPiloto
+    },
+
+    equipe: {
+        criar: criarEquipe,
+        listar: listarEquipes,
+        vincular: vincularPiloto,
+        desvincular: desvincularPiloto,
+        remover: removerEquipe
+    },
+
+    etapa: {
+        criar: criarEtapa,
+        listar: listarEtapas,
+        remover: removerEtapa
+    },
+
+    inscricao: {
+        configurar: configurarInscricoes,
+        publicar: publicarInscricoes
+    }
+};
+
+async function execute(interaction, client) {
     const grupo = interaction.options.getSubcommandGroup();
     const subcomando = interaction.options.getSubcommand();
-
-    const handlers = {
-        temporada: {
-            criar: criarTemporada,
-            remover: removerTemporada
-        },
-        campeonato: {
-            criar: criarCampeonato,
-            listar: listarCampeonatos,
-            remover: removerCampeonato
-        },
-        piloto: {
-            inscrever: inscreverPiloto,
-            listar: listarPilotos,
-            remover: removerPiloto
-        },
-        equipe: {
-            criar: criarEquipe,
-            listar: listarEquipes,
-            vincular: vincularPiloto,
-            desvincular: desvincularPiloto,
-            remover: removerEquipe
-        },
-        etapa: {
-            criar: criarEtapa,
-            listar: listarEtapas,
-            remover: removerEtapa
-        }
-    };
 
     const handler = handlers[grupo]?.[subcomando];
 
@@ -390,28 +457,15 @@ async function execute(interaction) {
         });
     }
 
-    try {
-        await handler(interaction);
-    } catch (error) {
-        console.error(
-            `[PITLANE F1] Erro em /eventos ${grupo} ${subcomando}:`,
-            error
-        );
+    return handler(interaction, client);
+}
 
-        const resposta = {
-            content: '❌ Ocorreu um erro ao executar esse comando.',
-            ephemeral: true
-        };
-
-        if (interaction.deferred || interaction.replied) {
-            await interaction.followUp(resposta).catch(() => {});
-        } else {
-            await interaction.reply(resposta).catch(() => {});
-        }
-    }
+async function handleComponent(interaction, client) {
+    return handleInscricaoComponent(interaction, client);
 }
 
 export default {
     data,
-    execute
+    execute,
+    handleComponent
 };
