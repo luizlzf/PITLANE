@@ -23,9 +23,16 @@ export async function declararCampeaoTemporada(interaction) {
     const temporadaId = interaction.options.getInteger('temporada');
     const campeonatoId = interaction.options.getInteger('campeonato');
 
+    const client = await pool.connect();
+    let transactionOpen = false;
+    let committed = false;
+
     try {
-        // Verifica se a temporada e o campeonato pertencem ao servidor
-        const campeonatoResult = await pool.query(
+        await client.query('BEGIN');
+        transactionOpen = true;
+
+        // Verifica o campeonato e bloqueia alterações concorrentes
+        const campeonatoResult = await client.query(
             `SELECT
                 c.id,
                 c.name AS championship_name,
@@ -38,11 +45,15 @@ export async function declararCampeaoTemporada(interaction) {
              WHERE c.id = $1
                 AND s.id = $2
                 AND c.guild_id = $3
-                AND s.guild_id = $3`,
+                AND s.guild_id = $3
+             FOR UPDATE OF c`,
             [campeonatoId, temporadaId, interaction.guildId]
         );
 
         if (campeonatoResult.rowCount === 0) {
+            await client.query('ROLLBACK');
+            transactionOpen = false;
+
             return interaction.editReply(
                 'Temporada ou campeonato não encontrado neste servidor.'
             );
@@ -50,14 +61,38 @@ export async function declararCampeaoTemporada(interaction) {
 
         const campeonato = campeonatoResult.rows[0];
 
+        // Impede uma segunda declaração
+        const jaDeclarado = await client.query(
+            `SELECT id, winner_name, declared_at
+             FROM championship_champions
+             WHERE championship_id = $1`,
+            [campeonatoId]
+        );
+
+        if (jaDeclarado.rowCount > 0) {
+            await client.query('ROLLBACK');
+            transactionOpen = false;
+
+            const registro = jaDeclarado.rows[0];
+
+            return interaction.editReply(
+                `Este campeonato já possui um campeão declarado: **${registro.winner_name}**.\n` +
+                `Declaração realizada em: <t:${Math.floor(
+                    new Date(registro.declared_at).getTime() / 1000
+                )}:F>.`
+            );
+        }
+
         let vencedor;
         let pontos;
         let vitorias;
         let tipoCampeao;
+        let championUserId = null;
+        let championTeamId = null;
 
         if (campeonato.championship_type === 'solo') {
             // Classificação individual
-            const result = await pool.query(
+            const result = await client.query(
                 `SELECT
                     d.id,
                     d.user_id,
@@ -78,11 +113,15 @@ export async function declararCampeaoTemporada(interaction) {
                     SUM(r.points) DESC,
                     COUNT(r.id) FILTER (
                         WHERE r.position = 1 AND r.present = TRUE
-                    ) DESC`,
+                    ) DESC,
+                    d.display_name ASC`,
                 [campeonatoId]
             );
 
             if (result.rowCount === 0) {
+                await client.query('ROLLBACK');
+                transactionOpen = false;
+
                 return interaction.editReply(
                     'Não é possível declarar um campeão: ainda não existem resultados registrados neste campeonato.'
                 );
@@ -96,6 +135,9 @@ export async function declararCampeaoTemporada(interaction) {
             );
 
             if (empate.length > 1) {
+                await client.query('ROLLBACK');
+                transactionOpen = false;
+
                 const nomes = empate
                     .map(piloto => piloto.display_name)
                     .join(', ');
@@ -111,10 +153,11 @@ export async function declararCampeaoTemporada(interaction) {
             pontos = Number(primeiro.total_points);
             vitorias = Number(primeiro.victories);
             tipoCampeao = 'Campeão de pilotos';
+            championUserId = primeiro.user_id;
 
         } else if (campeonato.championship_type === 'team') {
-            // Classificação por equipes
-            const result = await pool.query(
+            // Classificação de equipes
+            const result = await client.query(
                 `SELECT
                     t.id,
                     t.name,
@@ -134,13 +177,17 @@ export async function declararCampeaoTemporada(interaction) {
                     SUM(r.points) DESC,
                     COUNT(r.id) FILTER (
                         WHERE r.position = 1 AND r.present = TRUE
-                    ) DESC`,
+                    ) DESC,
+                    t.name ASC`,
                 [campeonatoId]
             );
 
             if (result.rowCount === 0) {
+                await client.query('ROLLBACK');
+                transactionOpen = false;
+
                 return interaction.editReply(
-                    'Não é possível declarar um campeão: ainda não existem resultados de equipes registrados neste campeonato.'
+                    'Não é possível declarar uma campeã: ainda não existem resultados de equipes registrados neste campeonato.'
                 );
             }
 
@@ -152,6 +199,9 @@ export async function declararCampeaoTemporada(interaction) {
             );
 
             if (empate.length > 1) {
+                await client.query('ROLLBACK');
+                transactionOpen = false;
+
                 const nomes = empate
                     .map(equipe => equipe.name)
                     .join(', ');
@@ -159,7 +209,7 @@ export async function declararCampeaoTemporada(interaction) {
                 return interaction.editReply(
                     `🏁 **Empate na liderança!**\n` +
                     `As seguintes equipes estão empatadas: ${nomes}.\n` +
-                    'Nenhum campeão foi declarado.'
+                    'Nenhuma campeã foi declarada.'
                 );
             }
 
@@ -167,14 +217,57 @@ export async function declararCampeaoTemporada(interaction) {
             pontos = Number(primeira.total_points);
             vitorias = Number(primeira.victories);
             tipoCampeao = 'Campeã de construtores';
+            championTeamId = primeira.id;
 
         } else {
+            await client.query('ROLLBACK');
+            transactionOpen = false;
+
             return interaction.editReply(
                 'Formato de campeonato inválido.'
             );
         }
 
-        // Anúncio oficial
+        // Registra oficialmente o campeão no banco
+        await client.query(
+            `INSERT INTO championship_champions (
+                championship_id,
+                championship_name,
+                season_name,
+                season_year,
+                championship_type,
+                champion_user_id,
+                champion_team_id,
+                winner_name,
+                total_points,
+                victories,
+                declared_by
+            ) VALUES (
+                $1, $2, $3, $4, $5,
+                $6, $7, $8, $9, $10, $11
+            )`,
+            [
+                campeonato.id,
+                campeonato.championship_name,
+                campeonato.season_name,
+                campeonato.year,
+                campeonato.championship_type,
+                championUserId,
+                championTeamId,
+                campeonato.championship_type === 'solo'
+                    ? vencedor
+                    : vencedor,
+                pontos,
+                vitorias,
+                interaction.user.id
+            ]
+        );
+
+        await client.query('COMMIT');
+        transactionOpen = false;
+        committed = true;
+
+        // Publica o anúncio oficial
         const embed = new EmbedBuilder()
             .setColor('#E10600')
             .setTitle('🏆 CAMPEÃO DECLARADO!')
@@ -208,10 +301,19 @@ export async function declararCampeaoTemporada(interaction) {
         });
 
     } catch (error) {
+        if (transactionOpen) {
+            await client.query('ROLLBACK').catch(() => {});
+        }
+
         console.error('[DECLARAR CAMPEÃO]', error);
 
         return interaction.editReply(
-            'Ocorreu um erro ao calcular o campeão do campeonato.'
+            committed
+                ? 'O campeão foi registrado no banco, mas ocorreu um erro ao publicar o anúncio. Não tente declarar novamente.'
+                : 'Ocorreu um erro ao calcular ou registrar o campeão do campeonato.'
         );
+
+    } finally {
+        client.release();
     }
 }
