@@ -8,6 +8,10 @@ import {
 } from './eventos/campeoes.js';
 
 import {
+    handleComponent as handleInscricoesComponent
+} from './eventos/inscricoes.js';
+
+import {
     consultarStatus
 } from './eventos/status.js';
 
@@ -730,7 +734,7 @@ const handlers = {
 };
 
 async function execute(interaction, client) {
-    const grupo = interaction.options.getSubcommandGroup();
+    const grupo = interaction.options.getSubcommandGroup(false);
     const subcomando = interaction.options.getSubcommand();
 
     if (!grupo && subcomando === 'status') {
@@ -748,6 +752,10 @@ async function execute(interaction, client) {
 
     return handler(interaction, client);
 }
+async function handleComponent(interaction, client) {
+    return handleInscricoesComponent(interaction, client);
+}
+
 export default {
     data,
     execute,
