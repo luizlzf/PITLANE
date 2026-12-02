@@ -148,6 +148,12 @@ const data = new SlashCommandBuilder()
                             .setDescription('Piloto')
                             .setRequired(true)
                     )
+                    .addStringOption(option =>
+                        option
+                            .setName('nome')
+                            .setDescription('Nick do piloto no campeonato')
+                            .setRequired(false)
+                    )
             )
             .addSubcommand(command =>
                 command
@@ -290,6 +296,7 @@ const data = new SlashCommandBuilder()
                         option
                             .setName('numero')
                             .setDescription('Número da etapa')
+                            .setMinValue(1)
                             .setRequired(true)
                     )
                     .addStringOption(option =>
