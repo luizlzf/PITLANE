@@ -8,6 +8,10 @@ import {
 } from './eventos/campeoes.js';
 
 import {
+    consultarStatus
+} from './eventos/status.js';
+
+import {
     configurarPontuacao,
     consultarPontuacao
 } from './eventos/pontuacao.js';
@@ -656,6 +660,13 @@ const data = new SlashCommandBuilder()
                             .setMinValue(1)
                     )
             )
+                        
+    )
+        // STATUS GERAL
+    .addSubcommand(command =>
+        command
+            .setName('status')
+            .setDescription('Consultar o painel geral de eventos')
     );
 
 const handlers = {
@@ -722,6 +733,10 @@ async function execute(interaction, client) {
     const grupo = interaction.options.getSubcommandGroup();
     const subcomando = interaction.options.getSubcommand();
 
+    if (!grupo && subcomando === 'status') {
+        return consultarStatus(interaction, client);
+    }
+
     const handler = handlers[grupo]?.[subcomando];
 
     if (!handler) {
@@ -733,11 +748,6 @@ async function execute(interaction, client) {
 
     return handler(interaction, client);
 }
-
-async function handleComponent(interaction, client) {
-    return handleInscricaoComponent(interaction, client);
-}
-
 export default {
     data,
     execute,
