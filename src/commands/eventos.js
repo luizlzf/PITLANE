@@ -1,4 +1,3 @@
-
 import {
     ChannelType,
     SlashCommandBuilder
@@ -15,7 +14,8 @@ import {
 
 import {
     criarTemporada,
-    removerTemporada
+    removerTemporada,
+    listarTemporadas
 } from './eventos/temporadas.js';
 
 import {
@@ -100,6 +100,12 @@ const data = new SlashCommandBuilder()
                             .setDescription('ID da temporada')
                             .setRequired(true)
                     )
+            )
+
+            .addSubcommand(command =>
+                command
+                    .setName('listar')
+                    .setDescription('Listar temporadas cadastradas')
             )
     )
 
@@ -319,7 +325,6 @@ const data = new SlashCommandBuilder()
                     )
             )
     )
-
     // ETAPAS
     .addSubcommandGroup(group =>
         group
@@ -531,7 +536,10 @@ const data = new SlashCommandBuilder()
                             .setMaxLength(500)
                             .setRequired(false)
                     )
-                               // PONTUAÇÃO
+            )
+    )
+
+    // PONTUAÇÃO
     .addSubcommandGroup(group =>
         group
             .setName('pontuacao')
@@ -576,75 +584,84 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
-                        .addSubcommandGroup(group =>
-    group
-        .setName('ranking')
-        .setDescription('Consultar classificações dos campeonatos')
-        .addSubcommand(subcommand =>
-            subcommand
-                .setName('consultar')
-                .setDescription('Consultar classificação completa')
-                .addIntegerOption(option =>
-                    option
-                        .setName('campeonato')
-                        .setDescription('ID do campeonato')
-                        .setRequired(true)
-                        .setMinValue(1)
-                )
-        )
-        .addSubcommand(subcommand =>
-            subcommand
-                .setName('pilotos')
-                .setDescription('Consultar classificação dos pilotos')
-                .addIntegerOption(option =>
-                    option
-                        .setName('campeonato')
-                        .setDescription('ID do campeonato')
-                        .setRequired(true)
-                        .setMinValue(1)
-                )
-        )
-        .addSubcommand(subcommand =>
-            subcommand
-                .setName('equipes')
-                .setDescription('Consultar classificação das equipes')
-                .addIntegerOption(option =>
-                    option
-                        .setName('campeonato')
-                        .setDescription('ID do campeonato')
-                        .setRequired(true)
-                        .setMinValue(1)
-                )
-        )
-                                            .addSubcommandGroup(group =>
-    group
-        .setName('campeao')
-        .setDescription('Declaração oficial de campeões')
-        .addSubcommand(subcommand =>
-            subcommand
-                .setName('temporada')
-                .setDescription('Declara o campeão de um campeonato')
-                .addIntegerOption(option =>
-                    option
-                        .setName('temporada')
-                        .setDescription('ID da temporada')
-                        .setRequired(true)
-                        .setMinValue(1)
-                )
-                .addIntegerOption(option =>
-                    option
-                        .setName('campeonato')
-                        .setDescription('ID do campeonato')
-                        .setRequired(true)
-                        .setMinValue(1)
-                )
-        )
+    )
+    // RANKING
+    .addSubcommandGroup(group =>
+        group
+            .setName('ranking')
+            .setDescription('Consultar classificações dos campeonatos')
 
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName('consultar')
+                    .setDescription('Consultar classificação completa')
+                    .addIntegerOption(option =>
+                        option
+                            .setName('campeonato')
+                            .setDescription('ID do campeonato')
+                            .setRequired(true)
+                            .setMinValue(1)
+                    )
+            )
+
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName('pilotos')
+                    .setDescription('Consultar classificação dos pilotos')
+                    .addIntegerOption(option =>
+                        option
+                            .setName('campeonato')
+                            .setDescription('ID do campeonato')
+                            .setRequired(true)
+                            .setMinValue(1)
+                    )
+            )
+
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName('equipes')
+                    .setDescription('Consultar classificação das equipes')
+                    .addIntegerOption(option =>
+                        option
+                            .setName('campeonato')
+                            .setDescription('ID do campeonato')
+                            .setRequired(true)
+                            .setMinValue(1)
+                    )
+            )
+    )
+
+    // CAMPEÃO
+    .addSubcommandGroup(group =>
+        group
+            .setName('campeao')
+            .setDescription('Declaração oficial de campeões')
+
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName('temporada')
+                    .setDescription('Declara o campeão de um campeonato')
+                    .addIntegerOption(option =>
+                        option
+                            .setName('temporada')
+                            .setDescription('ID da temporada')
+                            .setRequired(true)
+                            .setMinValue(1)
+                    )
+                    .addIntegerOption(option =>
+                        option
+                            .setName('campeonato')
+                            .setDescription('ID do campeonato')
+                            .setRequired(true)
+                            .setMinValue(1)
+                    )
+            )
     );
 
 const handlers = {
     temporada: {
         criar: criarTemporada,
+        listar: listarTemporadas,
         remover: removerTemporada
     },
 
@@ -668,7 +685,7 @@ const handlers = {
     campeao: {
         temporada: declararCampeaoTemporada
     },
- 
+
     piloto: {
         inscrever: inscreverPiloto,
         listar: listarPilotos,
@@ -699,8 +716,6 @@ const handlers = {
         consultar: consultarResultados,
         corrigir: corrigirResultado
     }
-
-    
 };
 
 async function execute(interaction, client) {
@@ -714,7 +729,7 @@ async function execute(interaction, client) {
             content: '❌ Esse comando não foi encontrado.',
             ephemeral: true
         });
-        }
+    }
 
     return handler(interaction, client);
 }
@@ -728,3 +743,4 @@ export default {
     execute,
     handleComponent
 };
+    
