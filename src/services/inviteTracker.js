@@ -2,6 +2,7 @@ import { query } from '../database/database.js';
 
 const INVITE_ROLE_ID = '1578162356914094151';
 const V1_ROLE_ID = '1577750435027226755';
+const WELCOME_CHANNEL_ID = '1574880098707054753';
 
 const invitesCache = new Map();
 
@@ -16,7 +17,6 @@ export async function loadGuildInvites(client) {
                     invite.code,
                     {
                         uses: invite.uses ?? 0,
-                        inviterId: invite.inviter?.id ?? null,
                     },
                 ]))
             );
@@ -64,7 +64,6 @@ export async function handleMemberJoin(member) {
                 invite.code,
                 {
                     uses: invite.uses ?? 0,
-                    inviterId: invite.inviter?.id ?? null,
                 },
             ]))
         );
@@ -97,13 +96,15 @@ export async function handleMemberJoin(member) {
 
         await member.roles.add(v1Role);
 
-        const welcomeChannel = guild.systemChannel;
+        const welcomeChannel = guild.channels.cache.get(
+            WELCOME_CHANNEL_ID
+        );
 
-        if (welcomeChannel) {
+        if (welcomeChannel?.isTextBased()) {
             await welcomeChannel.send({
-                content: `🏁 Seja bem-vindo(a), ${member}! Você entrou pelo convite de ${inviter}.`,
+                content: `🎟️ Entrou pelo convite de ${inviter}.`,
                 allowedMentions: {
-                    users: [member.id, inviter.id],
+                    users: [inviter.id],
                 },
             });
         }
@@ -126,7 +127,6 @@ export function updateInviteCache(guildId, invites) {
             invite.code,
             {
                 uses: invite.uses ?? 0,
-                inviterId: invite.inviter?.id ?? null,
             },
         ]))
     );
