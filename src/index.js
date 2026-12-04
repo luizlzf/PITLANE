@@ -1,3 +1,4 @@
+
 import 'dotenv/config';
 import { Client, GatewayIntentBits } from 'discord.js';
 import { startCircuitDataScheduler } from './services/circuitDataScheduler.js';
@@ -8,6 +9,7 @@ import { initDatabase } from './database/init.js';
 import { startSessionAlerts } from './services/sessionAlerts.js';
 import { startNewsScheduler } from './services/newsScheduler.js';
 import { startTransmissionsScheduler } from './services/transmissionsScheduler.js';
+import { loadGuildInvites } from './services/inviteTracker.js';
 
 const TOKEN = process.env.DISCORD_TOKEN;
 
@@ -38,7 +40,9 @@ try {
     await loadCommands(client);
     await registerCommands(client);
 
-    client.once('clientReady', () => {
+    client.once('clientReady', async () => {
+        await loadGuildInvites(client);
+
         startSessionAlerts(client);
         startNewsScheduler(client);
         startCircuitDataScheduler();
