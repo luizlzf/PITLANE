@@ -1,3 +1,4 @@
+
 import {
     ChannelType,
     SlashCommandBuilder
@@ -10,10 +11,6 @@ import {
 import {
     anunciarTemporada
 } from './eventos/anunciarTemporada.js';
-
-import {
-    handleComponent as handleInscricoesComponent
-} from './eventos/inscricoes.js';
 
 import {
     consultarStatus
@@ -119,7 +116,8 @@ const data = new SlashCommandBuilder()
                     .setName('listar')
                     .setDescription('Listar temporadas cadastradas')
             )
-                        .addSubcommand(command =>
+
+            .addSubcommand(command =>
                 command
                     .setName('anunciar')
                     .setDescription('Anunciar uma temporada no servidor')
@@ -137,8 +135,8 @@ const data = new SlashCommandBuilder()
                             .setRequired(true)
                     )
             )
-        )
-    
+    )
+
     // CAMPEONATOS
     .addSubcommandGroup(group =>
         group
@@ -355,6 +353,7 @@ const data = new SlashCommandBuilder()
                     )
             )
     )
+
     // ETAPAS
     .addSubcommandGroup(group =>
         group
@@ -615,6 +614,7 @@ const data = new SlashCommandBuilder()
                     )
             )
     )
+
     // RANKING
     .addSubcommandGroup(group =>
         group
@@ -686,9 +686,9 @@ const data = new SlashCommandBuilder()
                             .setMinValue(1)
                     )
             )
-                        
     )
-        // STATUS GERAL
+
+    // STATUS GERAL
     .addSubcommand(command =>
         command
             .setName('status')
@@ -775,8 +775,9 @@ async function execute(interaction, client) {
 
     return handler(interaction, client);
 }
+
 async function handleComponent(interaction, client) {
-    return handleInscricoesComponent(interaction, client);
+    return handleInscricaoComponent(interaction, client);
 }
 
 export default {
@@ -784,4 +785,3 @@ export default {
     execute,
     handleComponent
 };
-    
