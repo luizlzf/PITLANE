@@ -1,6 +1,8 @@
-import { query } from '../database/database.js';
 
-const INVITE_ROLE_NAME = 'Convite';
+import { query } from '../database/database.js';
+import { updateInviteCache } from '../services/inviteTracker.js';
+
+const INVITE_ROLE_ID = '1578162356914094151';
 
 export default {
     name: 'inviteCreate',
@@ -10,14 +12,19 @@ export default {
             const guild = invite.guild;
             const inviter = invite.inviter;
 
-            if (!guild || !inviter) return;
+            if (!guild) return;
 
-            const member = await guild.members.fetch(inviter.id);
-            const hasInviteRole = member.roles.cache.some(
-                (role) => role.name === INVITE_ROLE_NAME
-            );
+            // Atualiza o cache com todos os convites do servidor.
+            const invites = await guild.invites.fetch();
+            updateInviteCache(guild.id, invites);
 
-            if (!hasInviteRole) return;
+            if (!inviter) return;
+
+            const member = await guild.members
+                .fetch(inviter.id)
+                .catch(() => null);
+
+            if (!member?.roles.cache.has(INVITE_ROLE_ID)) return;
 
             await query(`
                 INSERT INTO invite_tracker (guild_id, invite_code, inviter_id)
@@ -30,7 +37,10 @@ export default {
                 `[PITLANE F1] Convite ${invite.code} registrado para ${inviter.tag}.`
             );
         } catch (error) {
-            console.error('[PITLANE F1] Erro ao registrar convite:', error);
+            console.error(
+                '[PITLANE F1] Erro ao registrar convite:',
+                error
+            );
         }
     },
 };
