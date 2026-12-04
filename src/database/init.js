@@ -254,5 +254,16 @@ export async function initDatabase() {
         );
     `);
 
+        // Rastreamento de convites
+    await query(`
+        CREATE TABLE IF NOT EXISTS invite_tracker (
+            guild_id VARCHAR(20) NOT NULL,
+            invite_code VARCHAR(20) NOT NULL,
+            inviter_id VARCHAR(20) NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (guild_id, invite_code)
+        );
+    `);
+
     console.log('[PITLANE F1] Banco de dados preparado.');
 }
