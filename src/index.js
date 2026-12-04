@@ -19,6 +19,8 @@ if (!TOKEN) {
 
 const client = new Client({
     intents: [GatewayIntentBits.Guilds],
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildInvites,
 });
 
 client.on('error', (error) => {
