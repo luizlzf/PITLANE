@@ -8,6 +8,10 @@ import {
 } from './eventos/campeoes.js';
 
 import {
+    anunciarTemporada
+} from './eventos/anunciarTemporada.js';
+
+import {
     handleComponent as handleInscricoesComponent
 } from './eventos/inscricoes.js';
 
@@ -115,8 +119,26 @@ const data = new SlashCommandBuilder()
                     .setName('listar')
                     .setDescription('Listar temporadas cadastradas')
             )
-    )
-
+                        .addSubcommand(command =>
+                command
+                    .setName('anunciar')
+                    .setDescription('Anunciar uma temporada no servidor')
+                    .addIntegerOption(option =>
+                        option
+                            .setName('temporada')
+                            .setDescription('ID da temporada')
+                            .setMinValue(1)
+                            .setRequired(true)
+                    )
+                    .addStringOption(option =>
+                        option
+                            .setName('jogo')
+                            .setDescription('Jogo utilizado na temporada')
+                            .setRequired(true)
+                    )
+            )
+        )
+    
     // CAMPEONATOS
     .addSubcommandGroup(group =>
         group
@@ -677,7 +699,8 @@ const handlers = {
     temporada: {
         criar: criarTemporada,
         listar: listarTemporadas,
-        remover: removerTemporada
+        remover: removerTemporada,
+        anunciar: anunciarTemporada
     },
 
     campeonato: {
