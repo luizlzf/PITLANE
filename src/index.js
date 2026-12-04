@@ -1,4 +1,3 @@
-
 import 'dotenv/config';
 import { Client, GatewayIntentBits } from 'discord.js';
 import { startCircuitDataScheduler } from './services/circuitDataScheduler.js';
@@ -18,9 +17,11 @@ if (!TOKEN) {
 }
 
 const client = new Client({
-    intents: [GatewayIntentBits.Guilds],
-    GatewayIntentBits.GuildMembers,
-    GatewayIntentBits.GuildInvites,
+    intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMembers,
+        GatewayIntentBits.GuildInvites,
+    ],
 });
 
 client.on('error', (error) => {
