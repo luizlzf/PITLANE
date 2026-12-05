@@ -3,6 +3,7 @@ import { EmbedBuilder } from 'discord.js';
 import { query } from '../database/database.js';
 import { getSessionResults } from './f1Results.js';
 import { getPracticeResults } from './f1PracticeResults.js';
+import { getOpenF1Results } from './openF1Results.js';
 
 const PRACTICE_TYPES = [
     'practice1',
@@ -16,6 +17,7 @@ export async function publishSessionResults(
     season,
     round,
     session,
+    mode = 'historico',
 ) {
     const configResult = await query(
         `SELECT results_channel_id
@@ -41,13 +43,25 @@ export async function publishSessionResults(
         throw new Error('Canal de resultados inválido.');
     }
 
-    const data = PRACTICE_TYPES.includes(session)
-        ? await getPracticeResults(season, round, session)
-        : await getSessionResults(season, round, session);
+    let data;
+
+    if (mode === 'atual') {
+        if (season !== new Date().getFullYear()) {
+            throw new Error('O modo atual só aceita a temporada do ano vigente.');
+        }
+
+        data = await getOpenF1Results(season, round, session);
+    } else if (mode === 'historico') {
+        data = PRACTICE_TYPES.includes(session)
+            ? await getPracticeResults(season, round, session)
+            : await getSessionResults(season, round, session);
+    } else {
+        throw new Error('Modo de publicação inválido.');
+    }
 
     if (!data.available) {
         throw new Error(
-            `Os resultados de ${data.session} ainda não estão disponíveis.`,
+            `Os resultados de ${data.session || session} ainda não estão disponíveis. Tente novamente mais tarde.`,
         );
     }
 
@@ -57,8 +71,8 @@ export async function publishSessionResults(
 
     const driverLines = data.results.map((driver) => {
         const extraInfo = PRACTICE_TYPES.includes(session)
-            ? `📊 Diferença: ${driver.gap}\n🔄 Voltas: ${driver.laps}`
-            : `⏱️ ${driver.time}\n⭐ ${driver.points} pontos`;
+            ? `📊 Diferença: ${driver.gap || '-'}\n🔄 Voltas: ${driver.laps ?? '-'}`
+            : `⏱️ ${driver.time || '-'}\n⭐ ${driver.points ?? '0'} pontos`;
 
         return [
             `**${driver.position}º — ${driver.driver}**`,
