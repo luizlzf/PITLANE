@@ -27,8 +27,18 @@ async function fetchJson(url) {
     return response.json();
 }
 
-function getDate(value) {
-    return value ? value.slice(0, 10) : null;
+function formatSeconds(value) {
+    if (value == null) return '-';
+    if (typeof value !== 'number') return String(value);
+    return `${value.toFixed(3)} s`;
+}
+
+function formatSessionValue(value) {
+    if (Array.isArray(value)) {
+        return value.map(formatSeconds).join(' | ');
+    }
+
+    return formatSeconds(value);
 }
 
 export async function getOpenF1Results(season, round, session) {
@@ -38,7 +48,6 @@ export async function getOpenF1Results(season, round, session) {
         throw new Error('Sessão inválida.');
     }
 
-    // Localiza a etapa no calendário oficial.
     const scheduleUrl =
         `${JOLPICA_BASE}/${season}/${round}.json?limit=1`;
 
@@ -51,9 +60,8 @@ export async function getOpenF1Results(season, round, session) {
         );
     }
 
-    const raceDate = getDate(race.date);
+    const raceDate = race.date;
 
-    // Busca as reuniões da temporada no OpenF1.
     const meetingsUrl = new URL(`${OPENF1_BASE}/meetings`);
     meetingsUrl.searchParams.set('year', String(season));
 
@@ -63,17 +71,18 @@ export async function getOpenF1Results(season, round, session) {
         throw new Error('Resposta inválida do OpenF1.');
     }
 
-    // Identifica o fim de semana que contém a data da corrida.
     const meeting = meetings.find(item => {
-        const start = getDate(item.date_start);
-        const end = getDate(item.date_end);
+        const start = item.date_start?.slice(0, 10);
+        const end = item.date_end?.slice(0, 10);
 
-        return start && end && raceDate >= start && raceDate <= end;
+        return start && end &&
+            raceDate >= start &&
+            raceDate <= end;
     });
 
     if (!meeting) {
         throw new Error(
-            `Não foi possível localizar o GP da etapa ${round} no OpenF1.`
+            `GP da etapa ${round} não encontrado no OpenF1.`
         );
     }
 
@@ -142,21 +151,11 @@ export async function getOpenF1Results(season, round, session) {
         results: orderedResults.map(item => {
             const driver = driverMap.get(item.driver_number);
 
-            const duration = Array.isArray(item.duration)
-                ? item.duration
-                    .map(value => value == null ? '-' : `${value} s`)
-                    .join(' | ')
-                : item.duration != null
-                    ? `${item.duration} s`
-                    : null;
+            let time = formatSessionValue(item.duration);
 
-            const gap = Array.isArray(item.gap_to_leader)
-                ? item.gap_to_leader
-                    .map(value => value == null ? '-' : `${value} s`)
-                    .join(' | ')
-                : item.gap_to_leader != null
-                    ? `${item.gap_to_leader} s`
-                    : 'Líder';
+            if (item.dsq) time = 'DSQ';
+            else if (item.dnf) time = 'DNF';
+            else if (item.dns) time = 'DNS';
 
             return {
                 position: item.position ?? '-',
@@ -164,13 +163,9 @@ export async function getOpenF1Results(season, round, session) {
                     `Piloto ${item.driver_number}`,
                 code: driver?.name_acronym || '',
                 team: driver?.team_name || 'Equipe desconhecida',
-                points: item.points ?? '0',
-                time: item.dnf
-                    ? 'DNF'
-                    : item.dns
-                        ? 'DNS'
-                        : duration || '-',
-                gap,
+                points: item.points ?? 0,
+                time,
+                gap: formatSessionValue(item.gap_to_leader),
                 laps: item.number_of_laps ?? '-',
                 fastestLap: null,
             };
