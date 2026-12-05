@@ -31,9 +31,7 @@ async function waitForOpenF1Slot() {
             nextAllowedRequest - Date.now()
         );
 
-        if (wait > 0) {
-            await sleep(wait);
-        }
+        if (wait > 0) await sleep(wait);
 
         nextAllowedRequest = Date.now() + REQUEST_INTERVAL;
     });
@@ -62,23 +60,26 @@ function getRetryDelay(response, attempt) {
     return 5000 * (2 ** attempt);
 }
 
-async function fetchJson(url) {
+async function fetchJson(url, options = {}) {
     const urlString = url instanceof URL
         ? url.toString()
         : String(url);
 
     const isOpenF1 = urlString.startsWith(OPENF1_BASE);
+    const forceRefresh = options.forceRefresh === true;
 
     const cached = cache.get(urlString);
 
-    if (cached && Date.now() - cached.time < CACHE_TTL) {
+    if (
+        !forceRefresh &&
+        cached &&
+        Date.now() - cached.time < CACHE_TTL
+    ) {
         return cached.data;
     }
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-        if (isOpenF1) {
-            await waitForOpenF1Slot();
-        }
+        if (isOpenF1) await waitForOpenF1Slot();
 
         let response;
 
@@ -117,10 +118,13 @@ async function fetchJson(url) {
 
         const data = await response.json();
 
-        cache.set(urlString, {
-            data,
-            time: Date.now(),
-        });
+        // Não guardar respostas vazias: os resultados podem aparecer depois.
+        if (Array.isArray(data) && data.length > 0) {
+            cache.set(urlString, {
+                data,
+                time: Date.now(),
+            });
+        }
 
         return data;
     }
@@ -148,13 +152,7 @@ function formatSessionValue(value) {
     return formatSeconds(value);
 }
 
-export async function getOpenF1Results(season, round, session) {
-    const sessionName = SESSION_NAMES[session];
-
-    if (!sessionName) {
-        throw new Error('Sessão inválida.');
-    }
-
+async function getRaceAndMeeting(season, round) {
     const scheduleUrl =
         `${JOLPICA_BASE}/${season}/${round}.json?limit=1`;
 
@@ -166,8 +164,6 @@ export async function getOpenF1Results(season, round, session) {
             `Etapa ${round} não encontrada na temporada ${season}.`
         );
     }
-
-    const raceDate = race.date;
 
     const meetingsUrl = new URL(`${OPENF1_BASE}/meetings`);
     meetingsUrl.searchParams.set('year', String(season));
@@ -183,8 +179,8 @@ export async function getOpenF1Results(season, round, session) {
         const end = item.date_end?.slice(0, 10);
 
         return start && end &&
-            raceDate >= start &&
-            raceDate <= end;
+            race.date >= start &&
+            race.date <= end;
     });
 
     if (!meeting) {
@@ -192,6 +188,21 @@ export async function getOpenF1Results(season, round, session) {
             `GP da etapa ${round} não encontrado no OpenF1.`
         );
     }
+
+    return { race, meeting };
+}
+
+async function getSessionMetadata(season, round, session) {
+    const sessionName = SESSION_NAMES[session];
+
+    if (!sessionName) {
+        throw new Error('Sessão inválida.');
+    }
+
+    const { race, meeting } = await getRaceAndMeeting(
+        season,
+        round
+    );
 
     const sessionsUrl = new URL(`${OPENF1_BASE}/sessions`);
     sessionsUrl.searchParams.set(
@@ -211,21 +222,75 @@ export async function getOpenF1Results(season, round, session) {
     }
 
     const selectedSession = sessions[0];
-    const sessionKey = String(selectedSession.session_key);
+
+    return {
+        available: true,
+        season,
+        round,
+        session: sessionName,
+        sessionKey: String(selectedSession.session_key),
+        dateStart: selectedSession.date_start || null,
+        dateEnd: selectedSession.date_end || null,
+        race,
+        meeting,
+    };
+}
+
+export async function getOpenF1SessionInfo(
+    season,
+    round,
+    session
+) {
+    const metadata = await getSessionMetadata(
+        season,
+        round,
+        session
+    );
+
+    if (!metadata.available) return metadata;
+
+    return {
+        available: true,
+        session: metadata.session,
+        sessionKey: metadata.sessionKey,
+        dateStart: metadata.dateStart,
+        dateEnd: metadata.dateEnd,
+        ended: metadata.dateEnd
+            ? Date.now() >= Date.parse(metadata.dateEnd)
+            : false,
+    };
+}
+
+export async function getOpenF1Results(season, round, session) {
+    const metadata = await getSessionMetadata(
+        season,
+        round,
+        session
+    );
+
+    if (!metadata.available) return metadata;
 
     const resultsUrl = new URL(`${OPENF1_BASE}/session_result`);
-    resultsUrl.searchParams.set('session_key', sessionKey);
+    resultsUrl.searchParams.set(
+        'session_key',
+        metadata.sessionKey
+    );
 
     const driversUrl = new URL(`${OPENF1_BASE}/drivers`);
-    driversUrl.searchParams.set('session_key', sessionKey);
+    driversUrl.searchParams.set(
+        'session_key',
+        metadata.sessionKey
+    );
 
-    const results = await fetchJson(resultsUrl);
-    const drivers = await fetchJson(driversUrl);
+    const [results, drivers] = await Promise.all([
+        fetchJson(resultsUrl, { forceRefresh: true }),
+        fetchJson(driversUrl),
+    ]);
 
     if (!Array.isArray(results) || !results.length) {
         return {
             available: false,
-            session: sessionName,
+            session: metadata.session,
             results: [],
         };
     }
@@ -245,9 +310,11 @@ export async function getOpenF1Results(season, round, session) {
         available: true,
         season,
         round,
-        session: sessionName,
-        raceName: race.raceName || meeting.meeting_name,
-        circuit: meeting.circuit_short_name || '',
+        session: metadata.session,
+        raceName: metadata.race.raceName ||
+            metadata.meeting.meeting_name,
+        circuit: metadata.meeting.circuit_short_name || '',
+        dateEnd: metadata.dateEnd,
         results: orderedResults.map(item => {
             const driver = driverMap.get(item.driver_number);
 
@@ -271,4 +338,80 @@ export async function getOpenF1Results(season, round, session) {
             };
         }),
     };
-            }
+}
+
+export async function getOpenF1StartingGrid(
+    season,
+    round,
+    session = 'qualifying'
+) {
+    const metadata = await getSessionMetadata(
+        season,
+        round,
+        session
+    );
+
+    if (!metadata.available) {
+        return {
+            available: false,
+            results: [],
+        };
+    }
+
+    const gridUrl = new URL(`${OPENF1_BASE}/starting_grid`);
+    gridUrl.searchParams.set(
+        'session_key',
+        metadata.sessionKey
+    );
+
+    const driversUrl = new URL(`${OPENF1_BASE}/drivers`);
+    driversUrl.searchParams.set(
+        'session_key',
+        metadata.sessionKey
+    );
+
+    const [grid, drivers] = await Promise.all([
+        fetchJson(gridUrl, { forceRefresh: true }),
+        fetchJson(driversUrl),
+    ]);
+
+    if (!Array.isArray(grid) || !grid.length) {
+        return {
+            available: false,
+            results: [],
+        };
+    }
+
+    const driverMap = new Map(
+        (drivers || []).map(driver => [
+            driver.driver_number,
+            driver,
+        ])
+    );
+
+    const orderedGrid = [...grid].sort(
+        (a, b) => (a.position ?? 999) - (b.position ?? 999)
+    );
+
+    return {
+        available: true,
+        season,
+        round,
+        raceName: metadata.race.raceName ||
+            metadata.meeting.meeting_name,
+        circuit: metadata.meeting.circuit_short_name || '',
+        sessionKey: metadata.sessionKey,
+        results: orderedGrid.map(item => {
+            const driver = driverMap.get(item.driver_number);
+
+            return {
+                position: item.position ?? '-',
+                driver: driver?.full_name ||
+                    `Piloto ${item.driver_number}`,
+                code: driver?.name_acronym || '',
+                team: driver?.team_name || 'Equipe desconhecida',
+                lapDuration: formatSeconds(item.lap_duration),
+            };
+        }),
+    };
+}
