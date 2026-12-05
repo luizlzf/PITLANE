@@ -9,6 +9,7 @@ import { initDatabase } from './database/init.js';
 import { startSessionAlerts } from './services/sessionAlerts.js';
 import { startNewsScheduler } from './services/newsScheduler.js';
 import { startTransmissionsScheduler } from './services/transmissionsScheduler.js';
+import { startAutomaticResultsScheduler } from './services/automaticResultsScheduler.js';
 import { loadGuildInvites } from './services/inviteTracker.js';
 
 const TOKEN = process.env.DISCORD_TOKEN;
@@ -47,6 +48,7 @@ try {
         startNewsScheduler(client);
         startCircuitDataScheduler();
         startTransmissionsScheduler(client);
+        startAutomaticResultsScheduler(client);
     });
 
     await client.login(TOKEN);
