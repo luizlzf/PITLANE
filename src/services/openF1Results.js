@@ -79,7 +79,9 @@ async function fetchJson(url, options = {}) {
     }
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-        if (isOpenF1) await waitForOpenF1Slot();
+        if (isOpenF1) {
+            await waitForOpenF1Slot();
+        }
 
         let response;
 
@@ -97,15 +99,36 @@ async function fetchJson(url, options = {}) {
             );
         }
 
-        if (response.status === 429 && attempt < MAX_RETRIES) {
-            const delay = getRetryDelay(response, attempt);
+        if (response.status === 429) {
+            if (attempt < MAX_RETRIES) {
+                const delay = getRetryDelay(response, attempt);
 
+                console.warn(
+                    `[PITLANE F1] HTTP 429 na API. Nova tentativa em ${Math.ceil(delay / 1000)}s.`
+                );
+
+                await sleep(delay);
+                continue;
+            }
+
+            if (isOpenF1) {
+                console.warn(
+                    '[PITLANE F1] OpenF1 continua limitando as consultas. Os resultados serão verificados novamente no próximo ciclo.'
+                );
+
+                return [];
+            }
+        }
+
+        if (
+            isOpenF1 &&
+            (response.status === 401 || response.status === 403)
+        ) {
             console.warn(
-                `[PITLANE F1] HTTP 429 na API. Nova tentativa em ${Math.ceil(delay / 1000)}s.`
+                `[PITLANE F1] OpenF1 bloqueou temporariamente o acesso (HTTP ${response.status}). Aguardando liberação dos dados.`
             );
 
-            await sleep(delay);
-            continue;
+            return [];
         }
 
         if (!response.ok) {
@@ -118,7 +141,6 @@ async function fetchJson(url, options = {}) {
 
         const data = await response.json();
 
-        // Não guardar respostas vazias: os resultados podem aparecer depois.
         if (Array.isArray(data) && data.length > 0) {
             cache.set(urlString, {
                 data,
@@ -129,9 +151,7 @@ async function fetchJson(url, options = {}) {
         return data;
     }
 
-    throw new Error(
-        'A OpenF1 continuou limitando as consultas. Aguarde alguns minutos e tente novamente.'
-    );
+    return [];
 }
 
 function formatSeconds(value) {
@@ -170,8 +190,12 @@ async function getRaceAndMeeting(season, round) {
 
     const meetings = await fetchJson(meetingsUrl);
 
-    if (!Array.isArray(meetings)) {
-        throw new Error('Resposta inválida do OpenF1.');
+    if (!Array.isArray(meetings) || !meetings.length) {
+        return {
+            available: false,
+            race,
+            meeting: null,
+        };
     }
 
     const meeting = meetings.find(item => {
@@ -184,12 +208,14 @@ async function getRaceAndMeeting(season, round) {
     });
 
     if (!meeting) {
-        throw new Error(
-            `GP da etapa ${round} não encontrado no OpenF1.`
-        );
+        return {
+            available: false,
+            race,
+            meeting: null,
+        };
     }
 
-    return { race, meeting };
+    return { available: true, race, meeting };
 }
 
 async function getSessionMetadata(season, round, session) {
@@ -199,10 +225,17 @@ async function getSessionMetadata(season, round, session) {
         throw new Error('Sessão inválida.');
     }
 
-    const { race, meeting } = await getRaceAndMeeting(
-        season,
-        round
-    );
+    const raceData = await getRaceAndMeeting(season, round);
+
+    if (!raceData.available) {
+        return {
+            available: false,
+            session: sessionName,
+            results: [],
+        };
+    }
+
+    const { race, meeting } = raceData;
 
     const sessionsUrl = new URL(`${OPENF1_BASE}/sessions`);
     sessionsUrl.searchParams.set(
@@ -268,7 +301,13 @@ export async function getOpenF1Results(season, round, session) {
         session
     );
 
-    if (!metadata.available) return metadata;
+    if (!metadata.available) {
+        return {
+            available: false,
+            session: metadata.session || session,
+            results: [],
+        };
+    }
 
     const resultsUrl = new URL(`${OPENF1_BASE}/session_result`);
     resultsUrl.searchParams.set(
@@ -287,7 +326,12 @@ export async function getOpenF1Results(season, round, session) {
         fetchJson(driversUrl),
     ]);
 
-    if (!Array.isArray(results) || !results.length) {
+    if (
+        !Array.isArray(results) ||
+        !results.length ||
+        !Array.isArray(drivers) ||
+        !drivers.length
+    ) {
         return {
             available: false,
             session: metadata.session,
@@ -296,7 +340,7 @@ export async function getOpenF1Results(season, round, session) {
     }
 
     const driverMap = new Map(
-        (drivers || []).map(driver => [
+        drivers.map(driver => [
             driver.driver_number,
             driver,
         ])
@@ -375,7 +419,12 @@ export async function getOpenF1StartingGrid(
         fetchJson(driversUrl),
     ]);
 
-    if (!Array.isArray(grid) || !grid.length) {
+    if (
+        !Array.isArray(grid) ||
+        !grid.length ||
+        !Array.isArray(drivers) ||
+        !drivers.length
+    ) {
         return {
             available: false,
             results: [],
@@ -383,7 +432,7 @@ export async function getOpenF1StartingGrid(
     }
 
     const driverMap = new Map(
-        (drivers || []).map(driver => [
+        drivers.map(driver => [
             driver.driver_number,
             driver,
         ])
