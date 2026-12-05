@@ -11,7 +11,6 @@ const SESSION_NAMES = {
     race: 'Race',
 };
 
-// Limite conservador: uma consulta a cada 2,2 segundos.
 const REQUEST_INTERVAL = 2200;
 const CACHE_TTL = 10 * 60 * 1000;
 const MAX_RETRIES = 3;
@@ -63,10 +62,14 @@ function getRetryDelay(response, attempt) {
     return 5000 * (2 ** attempt);
 }
 
-async function fetchJson(url, options = {}) {
-    const isOpenF1 = url.startsWith(OPENF1_BASE);
+async function fetchJson(url) {
+    const urlString = url instanceof URL
+        ? url.toString()
+        : String(url);
 
-    const cached = cache.get(url);
+    const isOpenF1 = urlString.startsWith(OPENF1_BASE);
+
+    const cached = cache.get(urlString);
 
     if (cached && Date.now() - cached.time < CACHE_TTL) {
         return cached.data;
@@ -80,7 +83,7 @@ async function fetchJson(url, options = {}) {
         let response;
 
         try {
-            response = await fetch(url, {
+            response = await fetch(urlString, {
                 headers: {
                     Accept: 'application/json',
                     'User-Agent': 'PITLANE-F1/1.0',
@@ -89,7 +92,7 @@ async function fetchJson(url, options = {}) {
             });
         } catch (error) {
             throw new Error(
-                `Falha ao consultar ${new URL(url).pathname}: ${error.message}`
+                `Falha ao consultar ${new URL(urlString).pathname}: ${error.message}`
             );
         }
 
@@ -108,13 +111,13 @@ async function fetchJson(url, options = {}) {
             const body = await response.text().catch(() => '');
 
             throw new Error(
-                `API retornou HTTP ${response.status} em ${new URL(url).pathname}. ${body.slice(0, 200)}`
+                `API retornou HTTP ${response.status} em ${new URL(urlString).pathname}. ${body.slice(0, 200)}`
             );
         }
 
         const data = await response.json();
 
-        cache.set(url, {
+        cache.set(urlString, {
             data,
             time: Date.now(),
         });
@@ -216,7 +219,6 @@ export async function getOpenF1Results(season, round, session) {
     const driversUrl = new URL(`${OPENF1_BASE}/drivers`);
     driversUrl.searchParams.set('session_key', sessionKey);
 
-    // Consultas feitas em sequência para respeitar o limite gratuito.
     const results = await fetchJson(resultsUrl);
     const drivers = await fetchJson(driversUrl);
 
@@ -269,4 +271,4 @@ export async function getOpenF1Results(season, round, session) {
             };
         }),
     };
-}
+            }
