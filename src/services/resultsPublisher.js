@@ -11,6 +11,32 @@ const PRACTICE_TYPES = [
     'practice3',
 ];
 
+function formatDriverLine(driver, session, mode) {
+    const lines = [
+        `**${driver.position}º — ${driver.driver}**`,
+        `🏎️ ${driver.team}`,
+    ];
+
+    if (PRACTICE_TYPES.includes(session)) {
+        lines.push(`📊 Diferença: ${driver.gap || '-'}`);
+        lines.push(`🔄 Voltas: ${driver.laps ?? '-'}`);
+    } else if (session === 'qualifying') {
+        lines.push(`⏱️ Tempo: ${driver.time || '-'}`);
+    } else {
+        lines.push(`⏱️ ${driver.time || '-'}`);
+
+        if (driver.laps != null && driver.laps !== '-') {
+            lines.push(`🔄 Voltas: ${driver.laps}`);
+        }
+
+        if (mode === 'historico' && driver.points != null) {
+            lines.push(`⭐ ${driver.points} pontos`);
+        }
+    }
+
+    return lines.join('\n');
+}
+
 export async function publishSessionResults(
     client,
     guildId,
@@ -47,7 +73,9 @@ export async function publishSessionResults(
 
     if (mode === 'atual') {
         if (season !== new Date().getFullYear()) {
-            throw new Error('O modo atual só aceita a temporada do ano vigente.');
+            throw new Error(
+                'O modo atual só aceita a temporada do ano vigente.',
+            );
         }
 
         data = await getOpenF1Results(season, round, session);
@@ -69,24 +97,19 @@ export async function publishSessionResults(
         throw new Error('Nenhum resultado foi encontrado.');
     }
 
-    const driverLines = data.results.map((driver) => {
-        const extraInfo = PRACTICE_TYPES.includes(session)
-            ? `📊 Diferença: ${driver.gap || '-'}\n🔄 Voltas: ${driver.laps ?? '-'}`
-            : `⏱️ ${driver.time || '-'}\n⭐ ${driver.points ?? '0'} pontos`;
-
-        return [
-            `**${driver.position}º — ${driver.driver}**`,
-            `🏎️ ${driver.team}`,
-            extraInfo,
-        ].join('\n');
-    });
+    const driverLines = data.results.map(driver =>
+        formatDriverLine(driver, session, mode)
+    );
 
     const embeds = [];
     let currentLines = [];
     let currentLength = 0;
 
     for (const line of driverLines) {
-        if (currentLength + line.length > 3500) {
+        if (
+            currentLines.length &&
+            currentLength + line.length > 3500
+        ) {
             embeds.push(
                 new EmbedBuilder()
                     .setColor(0xE10600)
