@@ -254,7 +254,7 @@ export async function initDatabase() {
         );
     `);
 
-        // Rastreamento de convites
+    // Rastreamento de convites
     await query(`
         CREATE TABLE IF NOT EXISTS invite_tracker (
             guild_id VARCHAR(20) NOT NULL,
@@ -262,6 +262,29 @@ export async function initDatabase() {
             inviter_id VARCHAR(20) NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (guild_id, invite_code)
+        );
+    `);
+
+    // Controle das publicações automáticas de resultados
+    await query(`
+        CREATE TABLE IF NOT EXISTS formula1_auto_results_published (
+            id BIGSERIAL PRIMARY KEY,
+            guild_id VARCHAR(20) NOT NULL,
+            season INTEGER NOT NULL,
+            round INTEGER NOT NULL,
+            session_key VARCHAR(50) NOT NULL,
+            result_type VARCHAR(30) NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            message_id VARCHAR(30),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            published_at TIMESTAMP,
+            UNIQUE (
+                guild_id,
+                season,
+                round,
+                session_key,
+                result_type
+            )
         );
     `);
 
