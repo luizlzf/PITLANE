@@ -1,5 +1,6 @@
 
-const API_BASE = 'https://api.openf1.org/v1';
+const OPENF1_BASE = 'https://api.openf1.org/v1';
+const JOLPICA_BASE = 'https://api.jolpi.ca/ergast/f1';
 
 const SESSION_NAMES = {
     practice1: 'Practice 1',
@@ -10,8 +11,8 @@ const SESSION_NAMES = {
     race: 'Race',
 };
 
-async function fetchOpenF1(endpoint) {
-    const response = await fetch(endpoint, {
+async function fetchJson(url) {
+    const response = await fetch(url, {
         headers: {
             Accept: 'application/json',
             'User-Agent': 'PITLANE-F1/1.0',
@@ -20,10 +21,14 @@ async function fetchOpenF1(endpoint) {
     });
 
     if (!response.ok) {
-        throw new Error(`OpenF1 retornou HTTP ${response.status}.`);
+        throw new Error(`API retornou HTTP ${response.status}.`);
     }
 
     return response.json();
+}
+
+function getDate(value) {
+    return value ? value.slice(0, 10) : null;
 }
 
 export async function getOpenF1Results(season, round, session) {
@@ -33,61 +38,87 @@ export async function getOpenF1Results(season, round, session) {
         throw new Error('Sessão inválida.');
     }
 
-    const meetingsUrl = new URL(`${API_BASE}/meetings`);
+    // Localiza a etapa no calendário oficial.
+    const scheduleUrl =
+        `${JOLPICA_BASE}/${season}/${round}.json?limit=1`;
+
+    const scheduleData = await fetchJson(scheduleUrl);
+    const race = scheduleData?.MRData?.RaceTable?.Races?.[0];
+
+    if (!race) {
+        throw new Error(
+            `Etapa ${round} não encontrada na temporada ${season}.`
+        );
+    }
+
+    const raceDate = getDate(race.date);
+
+    // Busca as reuniões da temporada no OpenF1.
+    const meetingsUrl = new URL(`${OPENF1_BASE}/meetings`);
     meetingsUrl.searchParams.set('year', String(season));
 
-    const meetings = await fetchOpenF1(meetingsUrl);
+    const meetings = await fetchJson(meetingsUrl);
 
-    if (!Array.isArray(meetings) || !meetings.length) {
-        return { available: false, session: sessionName, results: [] };
+    if (!Array.isArray(meetings)) {
+        throw new Error('Resposta inválida do OpenF1.');
     }
 
-    const orderedMeetings = [...meetings]
-        .filter(meeting => !meeting.is_testing)
-        .sort((a, b) =>
-            new Date(a.date_start) - new Date(b.date_start)
-        );
+    // Identifica o fim de semana que contém a data da corrida.
+    const meeting = meetings.find(item => {
+        const start = getDate(item.date_start);
+        const end = getDate(item.date_end);
 
-    const meeting = orderedMeetings[round - 1];
+        return start && end && raceDate >= start && raceDate <= end;
+    });
 
     if (!meeting) {
-        throw new Error(`Etapa ${round} não encontrada na temporada ${season}.`);
+        throw new Error(
+            `Não foi possível localizar o GP da etapa ${round} no OpenF1.`
+        );
     }
 
-    const sessionsUrl = new URL(`${API_BASE}/sessions`);
+    const sessionsUrl = new URL(`${OPENF1_BASE}/sessions`);
     sessionsUrl.searchParams.set(
         'meeting_key',
         String(meeting.meeting_key)
     );
     sessionsUrl.searchParams.set('session_name', sessionName);
 
-    const sessions = await fetchOpenF1(sessionsUrl);
+    const sessions = await fetchJson(sessionsUrl);
 
     if (!Array.isArray(sessions) || !sessions.length) {
-        return { available: false, session: sessionName, results: [] };
+        return {
+            available: false,
+            session: sessionName,
+            results: [],
+        };
     }
 
     const selectedSession = sessions[0];
 
-    const resultsUrl = new URL(`${API_BASE}/session_result`);
+    const resultsUrl = new URL(`${OPENF1_BASE}/session_result`);
     resultsUrl.searchParams.set(
         'session_key',
         String(selectedSession.session_key)
     );
 
-    const driversUrl = new URL(`${API_BASE}/drivers`);
+    const driversUrl = new URL(`${OPENF1_BASE}/drivers`);
     driversUrl.searchParams.set(
         'session_key',
         String(selectedSession.session_key)
     );
 
     const [results, drivers] = await Promise.all([
-        fetchOpenF1(resultsUrl),
-        fetchOpenF1(driversUrl),
+        fetchJson(resultsUrl),
+        fetchJson(driversUrl),
     ]);
 
     if (!Array.isArray(results) || !results.length) {
-        return { available: false, session: sessionName, results: [] };
+        return {
+            available: false,
+            session: sessionName,
+            results: [],
+        };
     }
 
     const driverMap = new Map(
@@ -106,18 +137,26 @@ export async function getOpenF1Results(season, round, session) {
         season,
         round,
         session: sessionName,
-        raceName: meeting.meeting_name || 'Grande Prêmio',
+        raceName: race.raceName || meeting.meeting_name,
         circuit: meeting.circuit_short_name || '',
         results: orderedResults.map(item => {
             const driver = driverMap.get(item.driver_number);
 
             const duration = Array.isArray(item.duration)
-                ? item.duration.filter(Boolean).join(' / ')
-                : item.duration;
+                ? item.duration
+                    .map(value => value == null ? '-' : `${value} s`)
+                    .join(' | ')
+                : item.duration != null
+                    ? `${item.duration} s`
+                    : null;
 
             const gap = Array.isArray(item.gap_to_leader)
-                ? item.gap_to_leader.filter(value => value !== null).join(' / ')
-                : item.gap_to_leader;
+                ? item.gap_to_leader
+                    .map(value => value == null ? '-' : `${value} s`)
+                    .join(' | ')
+                : item.gap_to_leader != null
+                    ? `${item.gap_to_leader} s`
+                    : 'Líder';
 
             return {
                 position: item.position ?? '-',
@@ -126,10 +165,12 @@ export async function getOpenF1Results(season, round, session) {
                 code: driver?.name_acronym || '',
                 team: driver?.team_name || 'Equipe desconhecida',
                 points: item.points ?? '0',
-                time: duration != null
-                    ? `${duration} s`
-                    : item.dnf ? 'DNF' : item.dns ? 'DNS' : '-',
-                gap: gap != null ? `${gap} s` : 'Líder',
+                time: item.dnf
+                    ? 'DNF'
+                    : item.dns
+                        ? 'DNS'
+                        : duration || '-',
+                gap,
                 laps: item.number_of_laps ?? '-',
                 fastestLap: null,
             };
