@@ -11,25 +11,129 @@ const SESSION_NAMES = {
     race: 'Race',
 };
 
-async function fetchJson(url) {
-    const response = await fetch(url, {
-        headers: {
-            Accept: 'application/json',
-            'User-Agent': 'PITLANE-F1/1.0',
-        },
-        signal: AbortSignal.timeout(20000),
+// Limite conservador: uma consulta a cada 2,2 segundos.
+const REQUEST_INTERVAL = 2200;
+const CACHE_TTL = 10 * 60 * 1000;
+const MAX_RETRIES = 3;
+
+const cache = new Map();
+
+let nextAllowedRequest = 0;
+let requestQueue = Promise.resolve();
+
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function waitForOpenF1Slot() {
+    const task = requestQueue.then(async () => {
+        const wait = Math.max(
+            0,
+            nextAllowedRequest - Date.now()
+        );
+
+        if (wait > 0) {
+            await sleep(wait);
+        }
+
+        nextAllowedRequest = Date.now() + REQUEST_INTERVAL;
     });
 
-    if (!response.ok) {
-        throw new Error(`API retornou HTTP ${response.status}.`);
+    requestQueue = task.catch(() => {});
+    await task;
+}
+
+function getRetryDelay(response, attempt) {
+    const retryAfter = response.headers.get('retry-after');
+
+    if (retryAfter) {
+        const seconds = Number(retryAfter);
+
+        if (Number.isFinite(seconds)) {
+            return Math.max(1000, seconds * 1000);
+        }
+
+        const retryDate = Date.parse(retryAfter);
+
+        if (!Number.isNaN(retryDate)) {
+            return Math.max(1000, retryDate - Date.now());
+        }
     }
 
-    return response.json();
+    return 5000 * (2 ** attempt);
+}
+
+async function fetchJson(url, options = {}) {
+    const isOpenF1 = url.startsWith(OPENF1_BASE);
+
+    const cached = cache.get(url);
+
+    if (cached && Date.now() - cached.time < CACHE_TTL) {
+        return cached.data;
+    }
+
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        if (isOpenF1) {
+            await waitForOpenF1Slot();
+        }
+
+        let response;
+
+        try {
+            response = await fetch(url, {
+                headers: {
+                    Accept: 'application/json',
+                    'User-Agent': 'PITLANE-F1/1.0',
+                },
+                signal: AbortSignal.timeout(20000),
+            });
+        } catch (error) {
+            throw new Error(
+                `Falha ao consultar ${new URL(url).pathname}: ${error.message}`
+            );
+        }
+
+        if (response.status === 429 && attempt < MAX_RETRIES) {
+            const delay = getRetryDelay(response, attempt);
+
+            console.warn(
+                `[PITLANE F1] HTTP 429 na API. Nova tentativa em ${Math.ceil(delay / 1000)}s.`
+            );
+
+            await sleep(delay);
+            continue;
+        }
+
+        if (!response.ok) {
+            const body = await response.text().catch(() => '');
+
+            throw new Error(
+                `API retornou HTTP ${response.status} em ${new URL(url).pathname}. ${body.slice(0, 200)}`
+            );
+        }
+
+        const data = await response.json();
+
+        cache.set(url, {
+            data,
+            time: Date.now(),
+        });
+
+        return data;
+    }
+
+    throw new Error(
+        'A OpenF1 continuou limitando as consultas. Aguarde alguns minutos e tente novamente.'
+    );
 }
 
 function formatSeconds(value) {
     if (value == null) return '-';
-    if (typeof value !== 'number') return String(value);
+
+    if (typeof value !== 'number') {
+        return String(value);
+    }
+
     return `${value.toFixed(3)} s`;
 }
 
@@ -104,23 +208,17 @@ export async function getOpenF1Results(season, round, session) {
     }
 
     const selectedSession = sessions[0];
+    const sessionKey = String(selectedSession.session_key);
 
     const resultsUrl = new URL(`${OPENF1_BASE}/session_result`);
-    resultsUrl.searchParams.set(
-        'session_key',
-        String(selectedSession.session_key)
-    );
+    resultsUrl.searchParams.set('session_key', sessionKey);
 
     const driversUrl = new URL(`${OPENF1_BASE}/drivers`);
-    driversUrl.searchParams.set(
-        'session_key',
-        String(selectedSession.session_key)
-    );
+    driversUrl.searchParams.set('session_key', sessionKey);
 
-    const [results, drivers] = await Promise.all([
-        fetchJson(resultsUrl),
-        fetchJson(driversUrl),
-    ]);
+    // Consultas feitas em sequência para respeitar o limite gratuito.
+    const results = await fetchJson(resultsUrl);
+    const drivers = await fetchJson(driversUrl);
 
     if (!Array.isArray(results) || !results.length) {
         return {
